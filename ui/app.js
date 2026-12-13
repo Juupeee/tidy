@@ -1028,13 +1028,16 @@ function openSettings() {
       check_updates: $('#setUpdates').classList.contains('on'),
       menu_bar: $('#setTray').classList.contains('on'),
     };
-    const r = await call('settings', { action: 'set', value });
-    if (!r.ok) return toast(r.error, true);
-    S.settings = r.data;
     if (value.menu_bar !== trayBefore) {
       const applied = await call('tray', { on: value.menu_bar });
-      if (!applied.ok) toast(applied.error, true);
+      if (!applied.ok) return toast(applied.error, true);
     }
+    const r = await call('settings', { action: 'set', value });
+    if (!r.ok) {
+      if (value.menu_bar !== trayBefore) await call('tray', { on: trayBefore });
+      return toast(r.error, true);
+    }
+    S.settings = r.data;
     close();
     toast('Settings saved');
   };
@@ -1319,11 +1322,11 @@ async function boot() {
   if (S.settings.check_updates) setTimeout(() => checkUpdates(false), 1500);
 }
 
-window.__tidyView = (id) => {
-  if (!MODULES.some((m) => m.id === id)) return;
-  S.view = id;
-  renderNav();
-  render();
+window.__tidyScan = () => {
+  if (S.busy) return;
+  S.tab = 'caches';
+  go('cleanup');
+  loadJunk();
 };
 window.__tidyUpdate = () => checkUpdates(true);
 

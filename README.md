@@ -5,30 +5,26 @@
 <h1 align="center">Tidy</h1>
 
 <p align="center">
-  A small macOS cleaner and monitor. Under 2 MB, and it only goes online when you ask.
+  A small macOS cleaner with an optional live menu bar monitor.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57d9a3.svg" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/macOS-12%2B-a2a8b0.svg" alt="macOS 12 or later">
-  <img src="https://img.shields.io/badge/binary-1.9%20MB-ff6b3a.svg" alt="1.9 MB binary">
-  <img src="https://img.shields.io/badge/network-on%20request-57d9a3.svg" alt="network only when asked">
+  <a href="https://github.com/Juupeee/tidy/releases/latest"><img src="https://img.shields.io/github/v/release/Juupeee/tidy" alt="Latest release"></a>
   <a href="https://github.com/Juupeee/tidy/actions/workflows/ci.yml"><img src="https://github.com/Juupeee/tidy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 Tidy is a disk cleaner for macOS: it finds the caches, logs, leftover app data,
 old downloads and duplicate files that pile up, shows you exactly what each one
-costs, and deletes only what you tick. One window, a native webview, one 1.9 MB
-binary. No Electron, no account, and nothing running in the background unless
-you turn on the menu bar monitor.
+costs, and deletes only what you tick. It uses the native macOS webview and
+doesn't need Electron or an account.
 
 ![Tidy's overview page](docs/overview.png)
 
 ## Why another cleaner
 
-- **It is small.** The binary is 1.9 MB and the app bundle 2.3 MB, against 521 MB
-  for CleanMyMac 5 on the same disk. It starts instantly and stays out of
-  Activity Monitor unless you ask it for a menu bar monitor.
+- **It is small.** The 0.1.1 binary is 1.7 MB and the app bundle is 2.3 MB.
 - **It tells you what it will delete.** Every list is a set of real paths with
   real sizes, measured as allocated blocks so they match Finder and `du`. Nothing
   runs until you confirm.
@@ -38,9 +34,8 @@ you turn on the menu bar monitor.
   project it belongs to and how long that project has been idle, and clears only
   the ones you tick. Mole does the same job from a terminal (`mo purge`);
   Pearcleaner and CleanMyMac clean package-manager caches, not checkouts.
-- **It goes online only when asked.** One request to GitHub when you press
-  "Check for updates", and an option to do that once at launch. No telemetry, no
-  crash reporting, no identifiers, nothing that runs on its own.
+- **Update checks are optional.** Tidy contacts GitHub when you check for
+  updates or enable the launch check. It sends no telemetry or crash reports.
 
 ## What it does
 
@@ -78,18 +73,19 @@ allowlist as the window.
 
 ### Updates and the menu bar
 
-Settings has a "Check for updates" button that reads the release notes for every
-version newer than the one you have, so the changelog is on screen before you
-download anything. The launch check is off by default.
+Choose **Check for updates** in Settings to see release notes before you
+download. Tidy checks the 20 most recent GitHub releases and shows newer
+stable versions. The launch check is off by default.
 
-The menu bar monitor is also opt-in. It adds four small items, each with the
-caption above the number: CPU, memory and disk as percentages, and upload over
-download for the network. Clicking one shows that item's own detail first, such
-as the user and system split and load average for CPU, wired and compressed
-memory for RAM, free space for the disk, and totals since boot for the network.
-Below that sit the same four actions: Open Tidy, Scan junk, Check for updates and
-Quit. With the window closed the items stay and the app keeps sampling once a
-second, which is enough to retire a second monitor app.
+Turn on the menu bar monitor in Settings to see CPU, RAM and SSD percentages
+alongside upload and download speeds. Click a reading to see its history and
+the busiest processes. Hover over a graph for an earlier reading or a process
+for its full name and PID. Right-click any reading for **Open Tidy**, **Scan
+junk**, **Check for updates** and **Quit Tidy**.
+
+With the monitor enabled, Tidy samples once a second even after you close the
+window. Click the Dock icon to reopen it. To quit while Tidy is active, press
+<kbd>⌘Q</kbd> twice within two seconds.
 
 ### Project junk
 
@@ -113,11 +109,9 @@ project has been idle. Nothing is selected by default; tick individual projects,
 or a group header to take the whole ecosystem at once. Every item is regenerable
 with one command, which the row tells you.
 
-### Apps and leftovers
-
 ## Install
 
-**DMG.** Download `Tidy-0.1.1.dmg` from the releases page, open it, drag Tidy to
+**DMG.** Download `Tidy-0.1.1.dmg` from [Releases](https://github.com/Juupeee/tidy/releases/latest), open it and drag Tidy to
 Applications. The build is signed ad hoc rather than notarised, so the first
 launch needs right-click → **Open** (or System Settings → Privacy & Security →
 Open Anyway). After that it opens normally.
@@ -131,8 +125,7 @@ cargo build --release
 ./target/release/tidy
 ```
 
-Apple Silicon only. macOS 26 was the last release that ran on Intel Macs, and
-this project does not carry a second build for hardware Apple has left behind.
+The published DMG is for Apple silicon.
 
 ## Safety
 
@@ -196,8 +189,8 @@ trade-offs are visible.
 | Disk treemap | yes | no | yes (`mo analyze`) | yes |
 | Live CPU, memory, disk | yes, opt-in menu bar | no | yes (`mo status`) | yes |
 | Cleans on its own | no | when apps hit the Trash | no | scheduled, menu bar |
-| Size on disk | 1.9 MB binary, 2.3 MB app | not installed here | 11 MB² | 521 MB¹ |
-| Network | GitHub, only on request | not checked | release notes, updates | analytics, updates |
+| Size on disk | 1.7 MB binary, 2.3 MB app | not installed here | 11 MB² | 521 MB¹ |
+| Network | GitHub update checks, manual or opt-in at launch | not checked | release notes, updates | analytics, updates |
 
 ¹ Measured on this Mac while CleanMyMac 5.7.6 was installed.
 ² The Homebrew install of Mole 1.75.0, including the two Go binaries behind
@@ -218,22 +211,19 @@ been on hold since early 2026.
 CleanMyMac has the most features, the only notarised download, and a subscription
 price. Pearcleaner is the closest free replacement if you want a window and a
 Trash watcher. Mole is the better choice for scripting, and more careful about
-what it deletes. Tidy stays under 2 MB, contacts one host only when you ask, and starts
-nothing in the background unless you enable the monitor.
+what it deletes.
 
 CleanMyMac is a trademark of MacPaw Inc. Tidy is not affiliated with, endorsed
 by, or sponsored by MacPaw. Pearcleaner and Mole belong to their own authors.
 
 ## Platforms
 
-macOS 12 or later, Apple silicon, today. Windows is not supported, and the code
-is not pretending otherwise: launchd paths, the helper script, `statfs`, the
-kernel counters, the two line menu bar titles and the trash call are macOS code.
-Those live in `src/util.rs`, `src/helper.rs`, `src/metrics.rs`, `src/tray.rs` and
-`src/scan.rs`, so a port starts there rather than in the UI. Nothing is promised until it runs.
-
-The window, the scanners and most of the UI are portable already; the cleanup
-rules are not.
+Tidy targets macOS 12 or later on Apple silicon. Windows is not supported.
+For a port, start with the macOS window and Dock handling in `src/main.rs`,
+the AppKit and IOKit bridge in `src/tray_macos.m` and `build.rs`, and the
+system counters and process readers in `src/metrics.rs` and `src/tray.rs`.
+The cleanup rules, Trash handling and privileged helper in `src/scan.rs`,
+`src/util.rs` and `src/helper.rs` also depend on macOS.
 
 ## Contributing
 

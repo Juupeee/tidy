@@ -1,218 +1,215 @@
-//! Live numbers for the menu bar, read from the kernel.
-//!
-//! `perf::stats` shells out to `ps`, `vm_stat` and `df` because the window only
-//! asks once. A tray asks every second, so this module talks to the same kernel
-//! counters directly and keeps the previous sample to turn counters into rates.
+//! macOS counters for the menu bar. Rates use elapsed time, not the timer interval.
+#![cfg(target_os = "macos")]
+#![allow(deprecated)] // Darwin Mach bindings in libc
 
 use std::collections::HashMap;
+use std::mem::{size_of, zeroed};
+use std::ptr::null_mut;
+use std::time::Instant;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default, serde::Serialize)]
 pub struct Sample {
     pub cpu: f64,
-    pub cpu_user: f64,
-    pub cpu_sys: f64,
-    pub cores: u32,
-    pub load: [f64; 3],
-    pub mem_used: u64,
-    pub mem_total: u64,
-    pub mem_wired: u64,
-    pub mem_compressed: u64,
-    pub disk_free: u64,
-    pub disk_total: u64,
-    pub net_in: u64,
-    pub net_out: u64,
-    pub net_total_in: u64,
-    pub net_total_out: u64,
+    user: f64,
+    system: f64,
+    cores: Vec<f64>,
+    load: [f64; 3],
+    pub ram: f64,
+    memory: u64,
+    used: u64,
+    wired: u64,
+    compressed: u64,
+    pressure: i32,
+    swap: Option<u64>,
+    pub disk: f64,
+    capacity: u64,
+    free: u64,
+    io: Option<[u64; 2]>,
+    read: u64,
+    write: u64,
+    pub download: u64,
+    pub upload: u64,
+    received: u64,
+    sent: u64,
+    interfaces: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct Sampler {
-    cpu_ticks: Option<(u64, u64, u64)>,
-    net: HashMap<String, (u32, u32)>,
-    cores: Option<u32>,
+    time: Option<Instant>,
+    cpu: Vec<[u32; 4]>,
+    net: HashMap<u32, [u64; 2]>,
+    io: Option<[u64; 2]>,
+}
+
+unsafe extern "C" {
+    fn tidy_disk_bytes(read: *mut u64, written: *mut u64) -> bool;
+    fn tidy_link_bytes(index: u32, rx: *mut u64, tx: *mut u64, active: *mut bool) -> bool;
+    fn mach_port_deallocate(task: libc::mach_port_t, port: libc::mach_port_t) -> i32;
+}
+
+fn percent(part: u64, total: u64) -> f64 {
+    100.0 * part.min(total) as f64 / total.max(1) as f64
+}
+
+pub fn rate(now: u64, last: u64, seconds: f64) -> u64 {
+    if seconds <= 0.0 || seconds > 5.0 {
+        return 0;
+    }
+    (now.saturating_sub(last) as f64 / seconds).round() as u64
 }
 
 impl Sampler {
     pub fn sample(&mut self) -> Sample {
-        let mut out = Sample::default();
-        #[cfg(target_os = "macos")]
+        let now = Instant::now();
+        let dt = self
+            .time
+            .replace(now)
+            .map_or(0.0, |t| (now - t).as_secs_f64());
+        let mut s = Sample::default();
         unsafe {
-            (out.cpu, out.cpu_user, out.cpu_sys) = self.cpu();
-            self.memory(&mut out);
-            self.cores = Some(self.cores.unwrap_or_else(core_count));
-            out.cores = self.cores.unwrap_or(0);
-            libc::getloadavg(out.load.as_mut_ptr(), 3);
-            (out.disk_free, out.disk_total) = disk();
-            (out.net_in, out.net_out, out.net_total_in, out.net_total_out) = self.network();
+            let host = libc::mach_host_self();
+            self.cpu(host, &mut s);
+            memory(host, &mut s);
+            mach_port_deallocate(libc::mach_task_self(), host);
+            libc::getloadavg(s.load.as_mut_ptr(), 3);
+            let mut stat: libc::statfs = zeroed();
+            if libc::statfs(c"/".as_ptr(), &mut stat) == 0 {
+                s.capacity = stat.f_blocks * stat.f_bsize as u64;
+                s.free = stat.f_bavail * stat.f_bsize as u64;
+                s.disk = percent(s.capacity.saturating_sub(s.free), s.capacity);
+            }
+            let (mut read, mut write) = (0, 0);
+            if tidy_disk_bytes(&mut read, &mut write) {
+                s.io = Some([read, write]);
+                if let Some([r, w]) = self.io {
+                    s.read = rate(read, r, dt);
+                    s.write = rate(write, w, dt);
+                }
+            }
+            self.io = s.io;
+            self.network(&mut s, dt);
         }
-        out
+        s
     }
 
-    #[cfg(target_os = "macos")]
-    #[allow(deprecated)]
-    unsafe fn cpu(&mut self) -> (f64, f64, f64) {
-        let mut info: libc::host_cpu_load_info = std::mem::zeroed();
-        let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
-        let status = libc::host_statistics(
-            libc::mach_host_self(),
-            libc::HOST_CPU_LOAD_INFO,
-            &mut info as *mut _ as *mut libc::integer_t,
+    unsafe fn cpu(&mut self, host: libc::host_t, s: &mut Sample) {
+        let (mut count, mut data, mut words) = (0, null_mut(), 0);
+        if libc::host_processor_info(
+            host,
+            libc::PROCESSOR_CPU_LOAD_INFO,
             &mut count,
-        );
-        if status != 0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let ticks = &info.cpu_ticks;
-        let user = ticks[0] as u64;
-        let system = ticks[1] as u64 + ticks[3] as u64;
-        let idle = ticks[2] as u64;
-        let busy = user + system;
-        let total = busy + idle;
-        let Some((last_user, last_system, last_total)) =
-            self.cpu_ticks.replace((user, system, total))
-        else {
-            return (0.0, 0.0, 0.0);
-        };
-        // The kernel counters are 32 bit and wrap after a few hours; a wrap
-        // must not read as a drop to zero.
-        let d_total = total.wrapping_sub(last_total);
-        if d_total == 0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let d_user = user.wrapping_sub(last_user) as f64 / d_total as f64 * 100.0;
-        let d_system = system.wrapping_sub(last_system) as f64 / d_total as f64 * 100.0;
-        let d_busy = d_user + d_system;
-        (d_busy.clamp(0.0, 100.0), d_user, d_system)
-    }
-
-    #[cfg(target_os = "macos")]
-    #[allow(deprecated)]
-    unsafe fn memory(&mut self, out: &mut Sample) {
-        let mut total = 0u64;
-        let mut size = std::mem::size_of::<u64>();
-        libc::sysctlbyname(
-            c"hw.memsize".as_ptr(),
-            &mut total as *mut _ as *mut libc::c_void,
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        );
-        let mut page: u64 = 4096;
-        let mut page_size = std::mem::size_of::<u64>();
-        libc::sysctlbyname(
-            c"hw.pagesize".as_ptr(),
-            &mut page as *mut _ as *mut libc::c_void,
-            &mut page_size,
-            std::ptr::null_mut(),
-            0,
-        );
-
-        let mut info: libc::vm_statistics64 = std::mem::zeroed();
-        let mut count = libc::HOST_VM_INFO64_COUNT;
-        let status = libc::host_statistics64(
-            libc::mach_host_self(),
-            libc::HOST_VM_INFO64,
-            &mut info as *mut _ as *mut libc::integer_t,
-            &mut count,
-        );
-        if status != 0 {
-            out.mem_total = total;
+            &mut data,
+            &mut words,
+        ) != 0
+            || data.is_null()
+        {
             return;
         }
-        let pages =
-            info.active_count as u64 + info.wire_count as u64 + info.compressor_page_count as u64;
-        out.mem_used = pages * page;
-        out.mem_total = total;
-        out.mem_wired = info.wire_count as u64 * page;
-        out.mem_compressed = info.compressor_page_count as u64 * page;
-    }
-
-    #[cfg(target_os = "macos")]
-    unsafe fn network(&mut self) -> (u64, u64, u64, u64) {
-        let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-        if libc::getifaddrs(&mut head) != 0 {
-            return (0, 0, 0, 0);
-        }
-        let mut seen = HashMap::new();
-        let mut in_bytes = 0u64;
-        let mut out_bytes = 0u64;
-        let mut total_in = 0u64;
-        let mut total_out = 0u64;
-        let mut cursor = head;
-        while !cursor.is_null() {
-            let entry = &*cursor;
-            cursor = entry.ifa_next;
-            if entry.ifa_addr.is_null() || entry.ifa_data.is_null() {
-                continue;
-            }
-            if (*entry.ifa_addr).sa_family != libc::AF_LINK as u8 {
-                continue;
-            }
-            let name = std::ffi::CStr::from_ptr(entry.ifa_name)
-                .to_string_lossy()
-                .to_string();
-            if name == "lo0" {
-                continue;
-            }
-            let data = &*(entry.ifa_data as *const libc::if_data);
-            let now = (data.ifi_ibytes, data.ifi_obytes);
-            total_in += now.0 as u64;
-            total_out += now.1 as u64;
-            if let Some((last_in, last_out)) = self.net.get(&name) {
-                in_bytes += now.0.wrapping_sub(*last_in) as u64;
-                out_bytes += now.1.wrapping_sub(*last_out) as u64;
-            }
-            seen.insert(name, now);
-        }
-        libc::freeifaddrs(head);
-        self.net = seen;
-        (in_bytes, out_bytes, total_in, total_out)
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn core_count() -> u32 {
-    let mut cores: u32 = 1;
-    let mut size = std::mem::size_of::<u32>();
-    unsafe {
-        libc::sysctlbyname(
-            c"hw.ncpu".as_ptr(),
-            &mut cores as *mut _ as *mut libc::c_void,
-            &mut size,
-            std::ptr::null_mut(),
-            0,
+        let ticks =
+            std::slice::from_raw_parts(data.cast::<[u32; 4]>(), (words / 4).min(count) as usize);
+        self.cpu_delta(ticks, s);
+        libc::vm_deallocate(
+            libc::mach_task_self(),
+            data as usize,
+            words as usize * size_of::<i32>(),
         );
     }
-    cores.max(1)
+
+    fn cpu_delta(&mut self, ticks: &[[u32; 4]], s: &mut Sample) {
+        let (mut user, mut system, mut total) = (0, 0, 0);
+        for (i, tick) in ticks.iter().enumerate() {
+            let last = self.cpu.get(i).unwrap_or(tick);
+            let [u, sys, idle, nice] =
+                std::array::from_fn(|j| tick[j].wrapping_sub(last[j]) as u64);
+            let busy = u + sys + nice;
+            s.cores.push(percent(busy, busy + idle));
+            user += u + nice;
+            system += sys;
+            total += busy + idle;
+        }
+        self.cpu.clear();
+        self.cpu.extend_from_slice(ticks);
+        s.user = percent(user, total);
+        s.system = percent(system, total);
+        s.cpu = percent(user + system, total);
+    }
+
+    // The route table can return truncated counters even for NET_RT_IFLIST2.
+    unsafe fn network(&mut self, s: &mut Sample, dt: f64) {
+        let interfaces = libc::if_nameindex();
+        let mut current = HashMap::new();
+        if interfaces.is_null() {
+            self.net.clear();
+            return;
+        }
+        let mut it = interfaces;
+        while !(*it).if_name.is_null() {
+            let index = (*it).if_index;
+            let name = std::ffi::CStr::from_ptr((*it).if_name).to_string_lossy();
+            it = it.add(1);
+            // Count physical links once, without also counting VPN tunnels and bridges.
+            if !name.starts_with("en") && !name.starts_with("pdp_ip") {
+                continue;
+            }
+            let (mut rx, mut tx, mut active) = (0, 0, false);
+            if !tidy_link_bytes(index, &mut rx, &mut tx, &mut active) {
+                continue;
+            }
+            s.received += rx;
+            s.sent += tx;
+            if active && rx + tx > 0 {
+                s.interfaces.push(name.into_owned());
+            }
+            if let Some(&[old_rx, old_tx]) = self.net.get(&index) {
+                s.download += rate(rx, old_rx, dt);
+                s.upload += rate(tx, old_tx, dt);
+            }
+            current.insert(index, [rx, tx]);
+        }
+        libc::if_freenameindex(interfaces);
+        self.net = current;
+    }
 }
 
-#[cfg(target_os = "macos")]
-#[allow(deprecated)]
-unsafe fn disk() -> (u64, u64) {
-    let mut stat: libc::statfs = std::mem::zeroed();
-    if libc::statfs(c"/".as_ptr(), &mut stat) != 0 {
-        return (0, 0);
+unsafe fn memory(host: libc::host_t, s: &mut Sample) {
+    let mut size = size_of::<u64>();
+    libc::sysctlbyname(
+        c"hw.memsize".as_ptr(),
+        (&raw mut s.memory).cast(),
+        &mut size,
+        null_mut(),
+        0,
+    );
+    let mut vm: libc::vm_statistics64 = zeroed();
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    if libc::host_statistics64(host, libc::HOST_VM_INFO64, (&raw mut vm).cast(), &mut count) == 0 {
+        let page = libc::sysconf(libc::_SC_PAGESIZE).max(0) as u64;
+        s.wired = vm.wire_count as u64 * page;
+        s.compressed = vm.compressor_page_count as u64 * page;
+        let app = vm.internal_page_count.saturating_sub(vm.purgeable_count) as u64 * page;
+        s.used = (app + s.wired + s.compressed).min(s.memory);
+        s.ram = percent(s.used, s.memory);
     }
-    let block = stat.f_bsize as u64;
-    (stat.f_bavail as u64 * block, stat.f_blocks as u64 * block)
-}
-
-/// 6.2 GB, matching what Finder shows (powers of 1000).
-pub fn bytes(value: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
-    if value < 1000 {
-        return format!("{value} B");
-    }
-    let mut size = value as f64 / 1000.0;
-    let mut unit = 0;
-    while size >= 1000.0 && unit < UNITS.len() - 1 {
-        size /= 1000.0;
-        unit += 1;
-    }
-    if size >= 100.0 {
-        format!("{size:.0} {}", UNITS[unit])
-    } else {
-        format!("{size:.1} {}", UNITS[unit])
+    size = size_of::<i32>();
+    libc::sysctlbyname(
+        c"kern.memorystatus_vm_pressure_level".as_ptr(),
+        (&raw mut s.pressure).cast(),
+        &mut size,
+        null_mut(),
+        0,
+    );
+    let mut swap: libc::xsw_usage = zeroed();
+    size = size_of::<libc::xsw_usage>();
+    if libc::sysctlbyname(
+        c"vm.swapusage".as_ptr(),
+        (&raw mut swap).cast(),
+        &mut size,
+        null_mut(),
+        0,
+    ) == 0
+    {
+        s.swap = Some(swap.xsu_used);
     }
 }
 
@@ -221,21 +218,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_read_the_way_finder_writes_them() {
-        assert_eq!(bytes(512), "512 B");
-        assert_eq!(bytes(1_500), "1.5 KB");
-        assert_eq!(bytes(6_200_000_000), "6.2 GB");
-        assert_eq!(bytes(512_000_000_000), "512 GB");
+    #[ignore = "requires an active physical interface and netstat"]
+    fn interface_totals_include_full_link_counters() {
+        let output = std::process::Command::new("/usr/sbin/netstat")
+            .arg("-ibn")
+            .output()
+            .unwrap();
+        let mut rx = 0u64;
+        let mut tx = 0u64;
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let cols: Vec<_> = line.split_whitespace().collect();
+            if cols.len() > 9 && cols[0].starts_with("en") && cols[2].starts_with("<Link") {
+                rx += cols[6].parse::<u64>().unwrap();
+                tx += cols[9].parse::<u64>().unwrap();
+            }
+        }
+        let s = Sampler::default().sample();
+        assert!(
+            rx > 0 && s.received >= rx && s.sent >= tx,
+            "{} / {} expected at least {rx} / {tx}",
+            s.received,
+            s.sent
+        );
     }
 
     #[test]
-    fn the_first_network_sample_reports_no_traffic() {
+    fn rates_handle_delays_sleep_and_reset() {
+        assert_eq!(rate(4_000, 1_000, 1.5), 2_000);
+        assert_eq!(rate(500, 5_000, 1.0), 0);
+        assert_eq!(rate(500, 0, 600.0), 0);
+    }
+
+    #[test]
+    fn per_core_wrap_preserves_cpu_split() {
         let mut sampler = Sampler {
-            net: HashMap::from([("en0".to_string(), (100, 200))]),
+            cpu: vec![[u32::MAX - 1, 10, 1, 0], [0; 4]],
             ..Default::default()
         };
-        let sample = sampler.sample();
-        assert!(sample.cpu >= 0.0 && sample.cpu <= 100.0);
-        assert!(sample.cores >= 1);
+        let mut s = Sample::default();
+        sampler.cpu_delta(&[[0, 11, 7, 1], [0, 0, 10, 0]], &mut s);
+        assert_eq!(s.cores, [40.0, 0.0]);
+        assert_eq!((s.cpu, s.user, s.system), (20.0, 15.0, 5.0));
+    }
+
+    #[test]
+    fn first_sample_has_capacity_but_no_traffic_spike() {
+        let s = Sampler::default().sample();
+        assert!(s.capacity >= s.free && s.capacity > 0);
+        assert!(s.memory >= s.used && s.used > 0);
+        assert!(!s.cores.is_empty());
+        assert_eq!((s.download, s.upload, s.read, s.write), (0, 0, 0, 0));
     }
 }
