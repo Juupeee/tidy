@@ -29,8 +29,8 @@ Not accepted, unless discussed in an issue first:
 - Removing or weakening a confirmation dialog, or any "clean everything" path.
 - Changes to the admin helper model (`/usr/local/libexec/tidy-helper`,
   `/etc/sudoers.d/tidy`).
-- New runtime dependencies. Tidy ships as a 1.9 MB binary and keeps it that way;
-  a new crate needs to earn its weight in the issue.
+- New runtime dependencies. Explain what the crate adds and measure the change
+  in release binary size.
 - Telemetry, analytics, crash reporting, or any network call other than the
   update check. That check is one GET to the GitHub releases API, it runs only
   when the user asks or opts in at launch, and it stays that way.
@@ -102,7 +102,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-CI runs exactly these three, so a green local run means a green pull request.
+CI also builds the release binary and checks its size.
 
 ## Pull request flow
 
@@ -110,9 +110,8 @@ CI runs exactly these three, so a green local run means a green pull request.
 2. Keep the diff focused. Revert unrelated formatting churn.
 3. Fill in the PR template: what changed, why, and how you tested it. Paste the
    `cargo test` summary.
-4. CI must pass, and an automated reviewer (CodeRabbit) posts a first opinion.
-   A maintainer then reviews and either approves, asks for changes, or explains
-   why the change does not fit. Bot comments are suggestions, not verdicts.
+4. CI must pass. A maintainer reviews the change and decides whether to merge.
+   If CodeRabbit leaves suggestions, explain any you disagree with in the PR.
 5. Merges are squashed, so the **PR title becomes the commit message**. Write it
    as `area: what changed`, in the imperative, under 72 characters:
 
@@ -125,8 +124,7 @@ CI runs exactly these three, so a green local run means a green pull request.
 6. Stale pull requests without activity for 60 days may be closed. Reopening or
    rebasing is always fine.
 
-`main` is protected: changes land only through pull requests with a green CI run.
-The maintainer keeps the right to push release commits directly.
+`main` is protected. All changes, including releases, need a PR and passing CI.
 
 ## Reviewing
 

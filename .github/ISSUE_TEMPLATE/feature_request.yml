@@ -47,7 +47,7 @@ body:
     attributes:
       label: Fits the project
       options:
-        - label: This keeps background monitoring and network access optional
+        - label: Monitoring stays optional and only the update check uses the network
           required: true
         - label: I have read CONTRIBUTING.md
           required: true

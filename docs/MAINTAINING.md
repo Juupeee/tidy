@@ -16,33 +16,19 @@ diff, runs the app, and decides.
 
 ## Automated review
 
-CodeRabbit is installed as a GitHub App on the repository and is free for public
-repos. `.coderabbit.yaml` tunes it for this codebase: safety-critical paths
-(`util.rs`, `helper.rs`, `scan.rs`) get explicit instructions, and `docs/`,
-`assets/` and `Cargo.lock` are skipped.
+CodeRabbit skips automatic reviews while Tidy has fewer than 10 stars. Comment
+`@coderabbitai review` on the pull request to request a review. Check **Run
+configuration** in the bot's reply for the commit and the `ASSERTIVE` profile.
 
-To set it up on a fork or a new repository: install the
-[CodeRabbit GitHub App](https://github.com/apps/coderabbitai) on the repo, then
-open a pull request. The config in the repository is picked up automatically.
-
-Alternatives, if CodeRabbit ever stops being free for open source: GitHub Copilot
-code review (paid), Qodo Merge (free tier for OSS), or a plain
-`cargo clippy`-in-CI setup, which catches most of what a reviewer would.
+The [CodeRabbit GitHub App](https://github.com/apps/coderabbitai) needs access
+to each new repository. [`.coderabbit.yaml`](../.coderabbit.yaml) gives the bot
+specific checks for `util.rs`, `helper.rs` and `scan.rs`. Review `docs/`,
+`assets/`, images and `Cargo.lock` by hand.
 
 ## Sponsors
 
-GitHub Sponsors is available for personal accounts in Indonesia, and payouts run
-through Stripe Express. The parts only the account holder can do:
-
-1. Settings → **Sponsor profile** (or github.com/sponsors) → join the programme.
-2. Fill in the profile: a short pitch, a photo, and what the money pays for.
-3. One tier is enough: "supporter", monthly, whatever amount, no perks promised.
-4. Submit bank and tax details to Stripe. Payouts are monthly, and GitHub takes
-   no cut; Stripe's fees apply.
-5. Enable 2FA on the account before the profile goes live.
-
-Then `.github/FUNDING.yml` (already in the repo) puts a Sponsor button on the
-repository. Applications are reviewed manually by GitHub, so allow a few days.
+The [Sponsor button](https://github.com/sponsors/Juupeee) uses `.github/FUNDING.yml`.
+If it disappears, check **Settings → General → Sponsorships**.
 
 Sponsorship money here is earmarked for the Apple Developer Program (about
 $99/year), which is what would let releases be notarised instead of ad-hoc
@@ -56,8 +42,7 @@ Set these once, they do more for discovery than any badge:
 - **Topics**: `macos`, `rust`, `disk-cleaner`, `cleanup`, `developer-tools`,
   `node-modules`.
 - **Social preview**: Settings → General → Social preview → Edit, and upload
-  `docs/social-preview.png` (1280×640, generated from a throwaway HTML page, so it
-  shows no real folders).
+  `docs/social-preview.png` (1280×640). Check the image for personal details first.
 - **Website**: leave empty until there is one.
 
 Do not put a trademark in the repository name, the username, or a domain. Refer
@@ -79,16 +64,15 @@ Turn these on once, right after creating the repo:
   - Require status checks to pass: `build-and-test`.
   - Require branches to be up to date before merging.
   - Block force pushes and deletions.
-  - Bypass list: repository admin, for release commits.
-- **Settings → Actions → General**: allow GitHub Actions, and let it create pull
-  requests (Dependabot needs it).
+  - Leave the bypass list empty. Release changes go through a PR too.
+- **Settings → Actions → General**: keep default workflow permissions read-only.
 
 Labels worth keeping: `bug`, `feature`, `safety`, `dependencies`, `needs-repro`,
 `good first issue`.
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs on every push and pull request:
+CI (`.github/workflows/ci.yml`) runs on pull requests and pushes to `main`:
 
 ```
 cargo fmt --all --check
@@ -97,40 +81,44 @@ cargo test
 cargo build --release
 ```
 
-If a check is flaky, fix the check, not the rule. The three local commands in
-`CONTRIBUTING.md` are the same three.
+The release binary must stay below 3,000,000 bytes. The packaging step can fail
+without failing CI, so test the DMG locally before publishing.
 
 ## Releasing
 
-Version lives in `Cargo.toml`. Tags are `vX.Y.Z`, releases are GitHub releases
-with the DMG attached.
+On a release branch, update `Cargo.toml` and run `cargo build` to refresh
+`Cargo.lock`. Include both files in the release PR. Once it merges and CI
+passes on `main`, set `MERGE_SHA` to the full merge commit ID and build from
+a clean checkout. Quit the installed copy before opening the new build.
 
 ```sh
-# 1. bump the version
-$EDITOR Cargo.toml
-cargo build                       # refreshes Cargo.lock
-
-# 2. negotiate the release locally
-./scripts/package.sh
-open dist/Tidy.app                # click through the eight pages once
-
-# 3. commit, tag, publish
-git commit -am "release: 0.2.0"
-git tag v0.2.0
-git push origin main --follow-tags
-gh release create v0.2.0 dist/Tidy-0.2.0.dmg \
-  --title "Tidy 0.2.0" --notes-file /tmp/notes.md
+git fetch origin main &&
+  git switch --detach "$MERGE_SHA" &&
+  ./scripts/package.sh &&
+  open dist/Tidy.app
 ```
 
-Release notes: what changed for a user, not a commit dump. Mention anything that
-affects the admin helper or the allowlist explicitly.
-
-Before tagging, also check:
+Before tagging, click through all eight pages and check that:
 
 - The DMG mounts and the app inside it launches.
 - A machine that never installed the helper still cleans the home folder.
 - `~/Library/Application Support/Tidy/history.jsonl` stays empty after a
   cancelled cleanup.
+
+Set `NOTES_FILE` to the changelog path. Tidy shows these notes in the update
+dialog. Keep each bullet short and mention any changes to the admin helper or
+the allowlist. Replace `0.2.0` below with the version you tested.
+
+```sh
+test -s "$NOTES_FILE" &&
+  git tag -a v0.2.0 "$MERGE_SHA" -m "Tidy 0.2.0" &&
+  git push origin refs/tags/v0.2.0 &&
+  gh release create v0.2.0 dist/Tidy-0.2.0.dmg --verify-tag \
+    --title "Tidy 0.2.0" --notes-file "$NOTES_FILE"
+```
+
+After publishing, open **Settings → Check now** in the previous version and
+verify that the dialog shows the full changelog.
 
 ## Versioning
 
