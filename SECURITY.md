@@ -42,12 +42,14 @@ is confirmed, a fix and a release usually follow within two weeks.
 - **Reading browser history, cookies and saved logins** requires Full Disk
   Access and only ever reads. Reports that this data leaves the machine would be
   critical.
-- **The update check is the only network code.** It runs when you press the
-  button, or once at launch if you enable that, and it sends one GET to
-  `api.github.com` with no identifiers. The response is used to show release
-  notes. Anything that sends more than that is a vulnerability.
-- **The menu bar monitor samples kernel counters only.** CPU ticks, memory pages,
-  `statfs` and interface byte counts. It reads no files and needs no permission.
+- **Update checks** send a GET request to `api.github.com` for release notes
+  when you check manually or opt in to checking at launch. The request includes
+  no device identifier, scan results or process data.
+- **The optional menu bar monitor** reads local CPU, memory, disk and network
+  counters once a second, including when the main window is closed. It keeps up
+  to 120 samples in memory. Opening a panel also reads per-process usage, names,
+  executable paths and application icons. The Network panel runs `nettop` in
+  numeric mode to avoid DNS lookups. Tidy keeps these readings on your Mac.
 
 ## Not a vulnerability
 

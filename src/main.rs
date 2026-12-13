@@ -14,13 +14,13 @@ use std::borrow::Cow;
 use std::thread;
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
-use tao::event::{Event, StartCause, WindowEvent};
+use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
 #[cfg(target_os = "macos")]
-use tao::platform::macos::WindowBuilderExtMacOS;
+use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 
 const INDEX: &str = include_str!("../ui/index.html");
 const STYLE: &str = include_str!("../ui/style.css");
@@ -44,6 +44,19 @@ fn serve(request: http::Request<Vec<u8>>) -> http::Response<Cow<'static, [u8]>> 
         .header("Cache-Control", "no-store")
         .body(Cow::Borrowed(body.as_bytes()))
         .unwrap()
+}
+
+fn gui_lock(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(err)) => Err(err),
+    }
 }
 
 fn main() {
@@ -70,13 +83,40 @@ fn main() {
         return;
     }
 
+    // Keep the descriptor open for the GUI lifetime. The OS unlocks it even on a crash.
+    let _lock = match gui_lock(&util::support_dir().join("gui.lock")) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            unsafe { tidy_request_reopen() };
+            return;
+        }
+        Err(err) => {
+            eprintln!("Could not lock Tidy's application folder: {err}");
+            std::process::exit(1);
+        }
+    };
+    unsafe extern "C" {
+        fn tidy_request_reopen();
+        fn tidy_listen_reopen(window: *mut std::ffi::c_void);
+        fn tidy_show_window(window: *mut std::ffi::c_void);
+    }
     let mut builder = EventLoopBuilder::<UserEvent>::with_user_event();
     let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
 
     let want_tray = api::settings()["menu_bar"].as_bool().unwrap_or(false)
         || std::env::var("TIDY_TRAY").is_ok();
-    let mut tray = if want_tray { tray::Tray::new() } else { None };
+    let mut tray = if want_tray {
+        match tray::Tray::new() {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("tray: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     let mut window_builder = WindowBuilder::new()
         .with_title("Tidy")
@@ -90,6 +130,7 @@ fn main() {
             .with_fullsize_content_view(true);
     }
     let window = window_builder.build(&event_loop).unwrap();
+    unsafe { tidy_listen_reopen(window.ns_window()) };
     let start_view = std::env::var("TIDY_VIEW").unwrap_or_default();
     let url = if start_view.is_empty() {
         "tidy://localhost/".to_string()
@@ -119,11 +160,12 @@ fn main() {
     let mut last_tick = Instant::now();
     event_loop.run(move |event, _, control_flow| {
         if tray.is_some() {
-            *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
+            *control_flow = ControlFlow::WaitUntil(last_tick + Duration::from_secs(1));
         } else {
             *control_flow = ControlFlow::Wait;
         }
         match event {
+            Event::Reopen { .. } => unsafe { tidy_show_window(window.ns_window()) },
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
@@ -135,39 +177,25 @@ fn main() {
                 }
             }
             Event::MainEventsCleared => {
-                while let Ok(menu) = tray_icon::menu::MenuEvent::receiver().try_recv() {
-                    match tray.as_ref().and_then(|_| tray::Tray::action(&menu)) {
-                        Some(tray::Action::Open) => {
-                            window.set_visible(true);
-                            window.set_focus();
-                        }
-                        Some(tray::Action::Scan) => {
-                            window.set_visible(true);
-                            window.set_focus();
-                            let _ = webview.evaluate_script(
-                                "window.__tidyView && window.__tidyView('cleanup')",
-                            );
-                        }
-                        Some(tray::Action::Update) => {
-                            window.set_visible(true);
-                            window.set_focus();
-                            let _ = webview
-                                .evaluate_script("window.__tidyUpdate && window.__tidyUpdate()");
-                        }
-                        Some(tray::Action::Quit) => std::process::exit(0),
-                        None => {}
-                    }
-                }
                 if let Some(tray) = tray.as_mut() {
+                    if let Some(action) = tray.action() {
+                        let script = match action {
+                            tray::Action::Open => None,
+                            tray::Action::Scan => Some("window.__tidyScan && window.__tidyScan()"),
+                            tray::Action::Update => {
+                                Some("window.__tidyUpdate && window.__tidyUpdate()")
+                            }
+                            tray::Action::Quit => std::process::exit(0),
+                        };
+                        unsafe { tidy_show_window(window.ns_window()) };
+                        if let Some(script) = script {
+                            let _ = webview.evaluate_script(script);
+                        }
+                    }
                     if last_tick.elapsed() >= Duration::from_secs(1) {
                         tray.tick();
                         last_tick = Instant::now();
                     }
-                }
-            }
-            Event::NewEvents(StartCause::Init) => {
-                if let Some(tray) = tray.as_mut() {
-                    tray.tick();
                 }
             }
             Event::UserEvent(UserEvent::Run(script)) => {
@@ -192,6 +220,25 @@ fn main() {
                     return;
                 }
                 let args = request["args"].clone();
+                if cmd == "tray" {
+                    let on = args["on"].as_bool().unwrap_or(false);
+                    let mut payload = json!({"ok": true, "data": {}});
+                    if on && tray.is_none() {
+                        match tray::Tray::new() {
+                            Ok(created) => {
+                                last_tick = Instant::now();
+                                tray = Some(created);
+                            }
+                            Err(error) => payload = json!({"ok": false, "error": error}),
+                        }
+                    } else if !on {
+                        tray = None;
+                    }
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__ipc && window.__ipc.resolve({id}, {payload});"
+                    ));
+                    return;
+                }
                 let proxy = proxy.clone();
                 thread::spawn(move || {
                     let emit_proxy = proxy.clone();
@@ -211,4 +258,17 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_one_gui_until_the_first_exits() {
+        let path = std::env::temp_dir().join(format!("tidy-gui-{}.lock", std::process::id()));
+        let first = super::gui_lock(&path).unwrap().unwrap();
+        assert!(super::gui_lock(&path).unwrap().is_none());
+        drop(first);
+        assert!(super::gui_lock(&path).unwrap().is_some());
+        std::fs::remove_file(path).unwrap();
+    }
 }

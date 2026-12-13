@@ -975,7 +975,7 @@ function openSettings() {
   wrap.hidden = false;
   wrap.innerHTML = `<div class="modal" style="width:520px">
     <h3>Settings</h3>
-    <div style="display:grid;gap:16px;margin-top:18px">
+    <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:18px">
       <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Delete permanently</div>
         <div class="row-sub">Skips the Trash. Off by default because it cannot be undone.</div></div>
         <button class="switch ${s.permanent_delete ? 'on' : ''}" id="setPerm" aria-label="Toggle permanent delete"></button></div>
@@ -983,7 +983,7 @@ function openSettings() {
         <div class="row-sub">Shared caches and logs in /Library. ${S.boot?.adminHelper ? 'Cleaned without a password.' : 'Needs admin access once.'}</div></div>
         <button class="switch ${s.system_cleanup ? 'on' : ''}" id="setSys" aria-label="Toggle system cleanup"></button></div>
       <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Menu bar monitor</div>
-        <div class="row-sub">CPU, memory, disk and network after the window closes. Off by default; changes apply the next time Tidy starts.</div></div>
+        <div class="row-sub">CPU, memory, disk and network in the menu bar, and it keeps sampling after you close the window.</div></div>
         <button class="switch ${s.menu_bar ? 'on' : ''}" id="setTray" aria-label="Toggle the menu bar monitor"></button></div>
       <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Check for updates when Tidy opens</div>
         <div class="row-sub">One request to GitHub, and only if you turn this on.</div></div>
@@ -1021,14 +1021,22 @@ function openSettings() {
   $('#setClose').onclick = close;
   wrap.onclick = (e) => { if (e.target === wrap) close(); };
   $('#setSave').onclick = async () => {
+    const trayBefore = !!S.settings.menu_bar;
     const value = {
       permanent_delete: $('#setPerm').classList.contains('on'),
       system_cleanup: $('#setSys').classList.contains('on'),
       check_updates: $('#setUpdates').classList.contains('on'),
       menu_bar: $('#setTray').classList.contains('on'),
     };
+    if (value.menu_bar !== trayBefore) {
+      const applied = await call('tray', { on: value.menu_bar });
+      if (!applied.ok) return toast(applied.error, true);
+    }
     const r = await call('settings', { action: 'set', value });
-    if (!r.ok) return toast(r.error, true);
+    if (!r.ok) {
+      if (value.menu_bar !== trayBefore) await call('tray', { on: trayBefore });
+      return toast(r.error, true);
+    }
     S.settings = r.data;
     close();
     toast('Settings saved');
@@ -1314,11 +1322,11 @@ async function boot() {
   if (S.settings.check_updates) setTimeout(() => checkUpdates(false), 1500);
 }
 
-window.__tidyView = (id) => {
-  if (!MODULES.some((m) => m.id === id)) return;
-  S.view = id;
-  renderNav();
-  render();
+window.__tidyScan = () => {
+  if (S.busy) return;
+  S.tab = 'caches';
+  go('cleanup');
+  loadJunk();
 };
 window.__tidyUpdate = () => checkUpdates(true);
 
