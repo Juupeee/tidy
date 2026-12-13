@@ -552,7 +552,7 @@ fn process_running(pattern: &str) -> bool {
 
 /// Apps keep running from the trashed bundle and recreate the folders just
 /// removed, so close them first and refuse to delete while one survives.
-fn quit_app(app_path: &Path) -> Result<(), String> {
+pub fn quit_app(app_path: &Path, allow_terminate: bool) -> Result<(), String> {
     if !app_bundle(app_path) {
         return Err(format!("not an app bundle: {}", app_path.display()));
     }
@@ -572,7 +572,7 @@ fn quit_app(app_path: &Path) -> Result<(), String> {
             String::new()
         }
     };
-    if !process_running(&pattern) && id.is_empty() {
+    if !process_running(&pattern) {
         return Ok(());
     }
     if !id.is_empty() {
@@ -585,7 +585,9 @@ fn quit_app(app_path: &Path) -> Result<(), String> {
     if !process_running(&pattern) {
         return Ok(());
     }
-    let _ = run("/usr/bin/pkill", &["-f", &pattern]);
+    if allow_terminate {
+        let _ = run("/usr/bin/pkill", &["-f", &pattern]);
+    }
     for _ in 0..15 {
         if !process_running(&pattern) {
             return Ok(());
@@ -600,7 +602,19 @@ fn quit_app(app_path: &Path) -> Result<(), String> {
 
 pub fn uninstall(app_path: &str, leftovers: &[String], permanent: bool) -> Value {
     let app = PathBuf::from(app_path);
-    if let Err(error) = quit_app(&app) {
+    let check = || -> Result<(), String> {
+        if crate::brew::Inventory::discover().owner(&app)?.is_some() {
+            return Err("Managed by Homebrew. Preview this cask first.".into());
+        }
+        if leftovers.iter().map(Path::new).any(|p| {
+            !p.starts_with(home().join("Library")) && !p.starts_with("/Library")
+                || p.extension().is_some_and(|s| s == "app")
+        }) {
+            return Err("Invalid related file. Refresh Apps.".into());
+        }
+        Ok(())
+    };
+    if let Err(error) = check().and_then(|_| quit_app(&app, true)) {
         return json!({"freed": 0, "errors": [error], "admin": false});
     }
     let mut targets: Vec<PathBuf> = leftovers.iter().map(PathBuf::from).collect();

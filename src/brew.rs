@@ -281,5 +281,7 @@ impl Inventory {
     }
 }
 
+mod uninstall;
+pub use uninstall::remove;
 #[cfg(test)]
 mod tests;

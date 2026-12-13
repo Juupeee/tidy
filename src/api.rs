@@ -38,7 +38,17 @@ fn save_settings(value: &Value) -> Result<(), String> {
 }
 
 fn log_cleanup(freed: u64, count: usize) {
-    let line = json!({"at": now(), "freed": freed, "items": count}).to_string();
+    log_event(json!({"at": now(), "freed": freed, "items": count}));
+}
+
+pub fn log_brew(key: &Value, result: &Value) {
+    log_event(
+        json!({"at":now(),"brew":key,"removed":result["removed"],"items":result["cleaned"],"partial":result["errors"]!=json!([]),"freed":0}),
+    );
+}
+
+fn log_event(event: Value) {
+    let line = event.to_string();
     let path = support_dir().join("history.jsonl");
     let mut existing = fs::read_to_string(&path).unwrap_or_default();
     existing.push_str(&line);
@@ -207,6 +217,24 @@ pub fn dispatch(cmd: &str, args: &Value, emit: Emit) -> Result<Value, String> {
                 args["app_name"].as_str().unwrap_or("")
             )
         })),
+        "brew_preview" => {
+            let key =
+                serde_json::from_value(args["key"].clone()).map_err(|_| "Invalid package.")?;
+            crate::brew::Inventory::discover().preview(&key)
+        }
+        "brew_uninstall" => {
+            let paths: Vec<String> = serde_json::from_value(args["selected"].clone())
+                .map_err(|_| "Invalid selection.")?;
+            if args["permanent"] != settings()["permanent_delete"] {
+                return Err("Deletion settings changed. Preview again.".into());
+            }
+            crate::brew::remove(
+                &args["plan"],
+                &paths,
+                args["permanent"].as_bool().unwrap_or(false),
+            )
+        }
+        "history" => Ok(json!(history())),
         "uninstall" => {
             let leftovers: Vec<String> = args["leftovers"]
                 .as_array()

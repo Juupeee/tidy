@@ -55,6 +55,19 @@ impl Drop for Sandbox {
     }
 }
 
+#[test]
+fn brew_rejects_ambiguous_or_invalid_cli_selection() {
+    let sandbox = Sandbox::new("brew");
+    for args in [
+        vec!["uninstall", "--formula", "--cask", "example"],
+        vec!["uninstall", "--cask", "one", "two"],
+        vec!["uninstall", "--formula", "--force"],
+    ] {
+        let (ok, text) = sandbox.output(&args);
+        assert!(!ok && text.contains("Usage:"), "{text}");
+    }
+}
+
 fn path_arg(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
