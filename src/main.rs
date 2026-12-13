@@ -76,7 +76,17 @@ fn main() {
 
     let want_tray = api::settings()["menu_bar"].as_bool().unwrap_or(false)
         || std::env::var("TIDY_TRAY").is_ok();
-    let mut tray = if want_tray { tray::Tray::new() } else { None };
+    let mut tray = if want_tray {
+        match tray::Tray::new() {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("tray: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     let mut window_builder = WindowBuilder::new()
         .with_title("Tidy")
@@ -192,6 +202,25 @@ fn main() {
                     return;
                 }
                 let args = request["args"].clone();
+                if cmd == "tray" {
+                    let on = args["on"].as_bool().unwrap_or(false);
+                    if on && tray.is_none() {
+                        match tray::Tray::new() {
+                            Ok(mut created) => {
+                                created.tick();
+                                tray = Some(created);
+                            }
+                            Err(error) => eprintln!("tray: {error}"),
+                        }
+                    } else if !on {
+                        tray = None;
+                    }
+                    let payload = json!({"ok": true, "data": {}});
+                    let _ = webview.evaluate_script(&format!(
+                        "window.__ipc && window.__ipc.resolve({id}, {payload});"
+                    ));
+                    return;
+                }
                 let proxy = proxy.clone();
                 thread::spawn(move || {
                     let emit_proxy = proxy.clone();

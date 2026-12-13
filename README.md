@@ -82,10 +82,14 @@ Settings has a "Check for updates" button that reads the release notes for every
 version newer than the one you have, so the changelog is on screen before you
 download anything. The launch check is off by default.
 
-The menu bar monitor is also opt-in. It shows CPU and memory next to the icon,
-puts disk and network in its menu, and lets you open Tidy or start a junk scan
-without going back to the Dock. It replaces the window: with the window closed,
-the menu stays and the app keeps sampling once a second.
+The menu bar monitor is also opt-in. It adds four small items, each with the
+caption above the number: CPU, memory and disk as percentages, and upload over
+download for the network. Clicking one shows that item's own detail first, such
+as the user and system split and load average for CPU, wired and compressed
+memory for RAM, free space for the disk, and totals since boot for the network.
+Below that sit the same four actions: Open Tidy, Scan junk, Check for updates and
+Quit. With the window closed the items stay and the app keeps sampling once a
+second, which is enough to retire a second monitor app.
 
 ### Project junk
 
@@ -113,7 +117,7 @@ with one command, which the row tells you.
 
 ## Install
 
-**DMG.** Download `Tidy-0.1.0.dmg` from the releases page, open it, drag Tidy to
+**DMG.** Download `Tidy-0.1.1.dmg` from the releases page, open it, drag Tidy to
 Applications. The build is signed ad hoc rather than notarised, so the first
 launch needs right-click → **Open** (or System Settings → Privacy & Security →
 Open Anyway). After that it opens normally.
@@ -224,9 +228,9 @@ by, or sponsored by MacPaw. Pearcleaner and Mole belong to their own authors.
 
 macOS 12 or later, Apple silicon, today. Windows is not supported, and the code
 is not pretending otherwise: launchd paths, the helper script, `statfs`, the
-kernel counters and the trash call are macOS code. Those live in `src/util.rs`,
-`src/helper.rs`, `src/metrics.rs` and `src/scan.rs`, so a port starts there
-rather than in the UI. Nothing is promised until it runs.
+kernel counters, the two line menu bar titles and the trash call are macOS code.
+Those live in `src/util.rs`, `src/helper.rs`, `src/metrics.rs`, `src/tray.rs` and
+`src/scan.rs`, so a port starts there rather than in the UI. Nothing is promised until it runs.
 
 The window, the scanners and most of the UI are portable already; the cleanup
 rules are not.
