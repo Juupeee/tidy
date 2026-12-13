@@ -15,7 +15,7 @@ AI-assisted: yes, Claude Code for the scanner; I wrote and checked the test myse
 
 Then confirm the three things that actually matter:
 
-1. **You read the whole diff.** Not the summary of it — the diff.
+1. **You read the whole diff.** All of it, not a summary.
 2. **You can explain why each change is there**, and what happens if it is wrong.
 3. **You ran it.** `cargo test` and, for anything that deletes, a real run against
    a throwaway folder.
@@ -46,8 +46,8 @@ Being symmetric about it:
 - **Releases.** Built and packaged by script, with a manual click-through of the
   app before tagging.
 
-If that arrangement changes — for example if an AI agent starts merging without a
-person — this file gets updated first.
+If that arrangement changes, this file gets updated first. That includes an AI
+agent merging without a person.
 
 ## Practical rules
 

@@ -22,6 +22,9 @@ pub fn settings() -> Value {
     if value["system_cleanup"].is_null() {
         value["system_cleanup"] = json!(false);
     }
+    if value["check_updates"].is_null() {
+        value["check_updates"] = json!(false);
+    }
     value
 }
 
@@ -83,6 +86,7 @@ pub fn dispatch(cmd: &str, args: &Value, emit: Emit) -> Result<Value, String> {
     match cmd {
         "boot" => Ok(boot()),
         "stats" => Ok(perf::stats()),
+        "update" => Ok(crate::update::check()),
         "settings" => {
             if args["action"].as_str() == Some("set") {
                 save_settings(&args["value"])?;

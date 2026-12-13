@@ -24,6 +24,9 @@ tidy scans a Mac and deletes only what you point it at.
         --permanent     skip the Trash
         --yes           actually do it
 
+  tidy update           check GitHub for a newer release and print its notes
+        --json          machine-readable output
+
   tidy helper           is the one-time admin helper installed?
   tidy helper setup     install it (asks for your password once)
   tidy helper remove    remove the helper and its sudoers rule
@@ -50,6 +53,7 @@ pub fn run(argv: &[String]) -> Option<i32> {
         "scan" => Some(scan_cmd(rest)),
         "clean" => Some(clean_cmd(rest)),
         "uninstall" => Some(uninstall_cmd(rest)),
+        "update" => Some(update_cmd(rest)),
         "helper" => Some(helper_cmd(rest)),
         _ => None,
     }
@@ -303,6 +307,47 @@ fn uninstall_cmd(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+fn update_cmd(args: &[String]) -> i32 {
+    let result = crate::update::check();
+    if flag(args, "--json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&result).unwrap_or_default()
+        );
+        return 0;
+    }
+    if !result["ok"].as_bool().unwrap_or(false) {
+        eprintln!("{}", result["error"].as_str().unwrap_or("check failed"));
+        return 1;
+    }
+    let updates = result["updates"].as_array().cloned().unwrap_or_default();
+    println!("current {}", result["current"].as_str().unwrap_or("?"));
+    if updates.is_empty() {
+        println!("up to date");
+        return 0;
+    }
+    for update in &updates {
+        println!(
+            "\n{}  ({}):\n{}",
+            update["version"].as_str().unwrap_or("?"),
+            update["published"]
+                .as_str()
+                .unwrap_or("")
+                .split('T')
+                .next()
+                .unwrap_or(""),
+            update["notes"].as_str().unwrap_or("").trim()
+        );
+    }
+    println!(
+        "\n{}",
+        updates[0]["url"]
+            .as_str()
+            .unwrap_or("https://github.com/Juupeee/tidy/releases")
+    );
+    0
 }
 
 fn helper_cmd(args: &[String]) -> i32 {

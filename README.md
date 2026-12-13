@@ -5,38 +5,42 @@
 <h1 align="center">Tidy</h1>
 
 <p align="center">
-  A macOS cleaner that fits in 1.5 MB and never phones home.
+  A small macOS cleaner and monitor. Under 2 MB, and it only goes online when you ask.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57d9a3.svg" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/macOS-12%2B-a2a8b0.svg" alt="macOS 12 or later">
-  <img src="https://img.shields.io/badge/app-1.5%20MB-ff6b3a.svg" alt="1.5 MB">
-  <img src="https://img.shields.io/badge/network%20calls-none-57d9a3.svg" alt="no network calls">
+  <img src="https://img.shields.io/badge/app-1.9%20MB-ff6b3a.svg" alt="1.9 MB">
+  <img src="https://img.shields.io/badge/network-on%20request-57d9a3.svg" alt="network only when asked">
   <a href="https://github.com/Juupeee/tidy/actions/workflows/ci.yml"><img src="https://github.com/Juupeee/tidy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
 
 Tidy is a disk cleaner for macOS: it finds the caches, logs, leftover app data,
 old downloads and duplicate files that pile up, shows you exactly what each one
-costs, and deletes only what you tick. One window, native webview, one 1.5 MB
-binary — no Electron, no background daemon, no account, no telemetry.
+costs, and deletes only what you tick. One window, a native webview, one 1.9 MB
+binary. No Electron, no account, and nothing running in the background unless
+you turn on the menu bar monitor.
 
 ![Tidy's overview page](docs/overview.png)
 
 ## Why another cleaner
 
-- **It is small.** The whole app is 1.5 MB, against 521 MB for CleanMyMac 5 on
-  the same disk. A ~1.6 MB binary starts instantly and shows up nowhere in
-  Activity Monitor.
+- **It is small.** The whole app is 1.9 MB, against 521 MB for CleanMyMac 5 on
+  the same disk. It starts instantly and stays out of Activity Monitor unless
+  you ask it for a menu bar monitor.
 - **It tells you what it will delete.** Every list is a set of real paths with
   real sizes, measured as allocated blocks so they match Finder and `du`. Nothing
   runs until you confirm.
-- **It cleans code, not just caches.** `node_modules`, Rust `target`, Composer
-  `vendor`, virtualenvs and `__pycache__` are the biggest recoverable folders on
-  a developer's disk, and most cleaners ignore them. Tidy finds them per project,
-  shows how long each project has been idle, and lets you pick one at a time.
-- **It has no network code.** No telemetry, no crash reporting, no update pings,
-  nothing to opt out of.
+- **It knows your projects.** `node_modules`, Rust `target`, Composer `vendor`,
+  virtualenvs and `__pycache__` are the biggest recoverable folders on a
+  developer's disk. Tidy walks your home folder, lists each folder with the
+  project it belongs to and how long that project has been idle, and clears only
+  the ones you tick. Mole does the same job from a terminal (`mo purge`);
+  Pearcleaner and CleanMyMac clean package-manager caches, not checkouts.
+- **It goes online only when asked.** One request to GitHub when you press
+  "Check for updates", and an option to do that once at launch. No telemetry, no
+  crash reporting, no identifiers, nothing that runs on its own.
 
 ## What it does
 
@@ -49,15 +53,44 @@ binary — no Electron, no background daemon, no account, no telemetry.
 | **Big Files** | Large old files, duplicate sets (one copy always kept), installers, downloads |
 | **Storage** | A treemap of any folder, so you can see where the space went and step into it |
 | **Apps** | Installed apps with version, size and last use, the files each leaves behind, and uninstall for both |
-| **Tools** | The shredder and the same upkeep shortcuts in one place |
+| **Tools** | A shredder that takes files from the native picker, and the same upkeep shortcuts in one place |
+| **Menu bar** | Optional live CPU, memory, disk and network after the window closes; off by default |
 
-Press <kbd>⌘K</kbd> anywhere to jump to a page or start a scan.
+Press <kbd>⌘K</kbd> anywhere to jump to a page or start a scan, and <kbd>⌘,</kbd>
+for settings.
+
+### Command line
+
+The same scanners, for a script or a terminal:
+
+```sh
+tidy scan junk --json          # what can be reclaimed, machine-readable
+tidy scan dev                  # project dependency and build folders
+tidy scan large --min-mb 500   # big files, with --days for the age cutoff
+tidy clean ~/Downloads/old.dmg # dry run: prints the size
+tidy clean ~/Downloads/old.dmg --yes
+tidy uninstall Slack           # dry run, then add --yes
+tidy update                    # release notes since this build
+```
+
+Everything dry-runs until you add `--yes`, and every path goes through the same
+allowlist as the window.
+
+### Updates and the menu bar
+
+Settings has a "Check for updates" button that reads the release notes for every
+version newer than the one you have, so the changelog is on screen before you
+download anything. The launch check is off by default.
+
+The menu bar monitor is also opt-in. It shows CPU and memory next to the icon,
+puts disk and network in its menu, and lets you open Tidy or start a junk scan
+without going back to the Dock. It replaces the window: with the window closed,
+the menu stays and the app keeps sampling once a second.
 
 ### Project junk
 
-The tab that earns its place on a developer's machine. Tidy walks your home
-folder and reports every dependency or build folder it recognises, grouped by
-ecosystem:
+Tidy walks your home folder and reports every dependency or build folder it
+recognises, grouped by ecosystem:
 
 | Ecosystem | Folders |
 | --- | --- |
@@ -136,33 +169,71 @@ Worth saying plainly, so nobody expects the wrong thing:
 - **No malware engine.** The security page is heuristics: launch items, unsigned
   binaries, known adware names. It is not a virus scanner.
 - **No notarised builds yet.** There is no Apple Developer ID behind this.
-- **No iOS device cleanup, no menu bar monitor, no scheduled background cleaning.**
-  Tidy runs when you open it and stops when you close it.
+- **No iOS device cleanup, and no scheduled cleaning.** Tidy does not wake up on
+  its own: the menu bar monitor samples while Tidy runs, and it keeps running
+  only because you turned it on.
 - **No protections against deleting work you have not committed.** A build folder
   is regenerable; a `vendor` directory with local patches in it, as far as Tidy
   knows, is not. Read the list before you tick it.
 
-## Compared to CleanMyMac
+## How it compares
 
-| | Tidy | CleanMyMac 5 |
-| --- | --- | --- |
-| App size on disk | 1.5 MB | 521 MB |
-| Background processes | none | menu bar monitor, updater |
-| Network calls | none | analytics, update checks |
-| Project dependency cleanup | yes | no |
-| Treemap storage view | yes | yes |
-| App uninstall with leftovers | yes | yes |
-| Source available | MIT | closed |
-| Price | free | subscription |
-| Notarised build | not yet | yes |
+Pearcleaner and Mole are free too, and both have been doing this longer than Tidy.
+Start with one of them if you want a cleaner today; this table is here so the
+trade-offs are visible.
+
+| | Tidy | Pearcleaner | Mole | CleanMyMac 5 |
+| --- | --- | --- | --- | --- |
+| Shape | GUI app | GUI app | CLI, plus an app | GUI app |
+| Price | free | free | free | subscription |
+| Source | MIT | fair-code | GPL-3.0 | closed |
+| App removal with leftovers | yes | yes, plus orphan search | yes | yes |
+| Per-project `node_modules` / `target` | yes | package caches only | yes (`mo purge`) | no |
+| Disk treemap | yes | no | yes (`mo analyze`) | yes |
+| Live CPU, memory, disk | yes, opt-in menu bar | no | yes (`mo status`) | yes |
+| Cleans on its own | no | when apps hit the Trash | no | scheduled, menu bar |
+| Size on disk | 1.9 MB | not installed here | 11 MB² | 521 MB¹ |
+| Network | GitHub, only on request | not checked | release notes, updates | analytics, updates |
+
+¹ Measured on this Mac while CleanMyMac 5.7.6 was installed.
+² The Homebrew install of Mole 1.75.0, including the two Go binaries behind
+`mo analyze` and `mo status`. Pearcleaner was not installed here, so it gets no
+number rather than a guess.
+
+Mole and Tidy find the same kind of folder and treat it differently. `mo purge`
+only offers artifacts older than seven days, skips any folder with an open file
+inside, and refuses `target/deploy` because Anchor keys live there. Tidy shows
+how long a project has been idle and leaves the decision to you, which also means
+it does not know whether a dev server is still using a `node_modules`. That is a
+real gap if you clean while something is running.
+
+Pearcleaner's developer section clears toolchain caches such as `~/.npm` and the
+nvm store; it does not walk your repositories. Its README says development has
+been on hold since early 2026.
+
+CleanMyMac has the most features, the only notarised download, and a subscription
+price. Pearcleaner is the closest free replacement if you want a window and a
+Trash watcher. Mole is the better choice for scripting, and more careful about
+what it deletes. Tidy is 1.9 MB, contacts one host only when you ask, and starts
+nothing in the background unless you enable the monitor.
 
 CleanMyMac is a trademark of MacPaw Inc. Tidy is not affiliated with, endorsed
-by, or sponsored by MacPaw. The numbers above are things anyone can check on
-their own disk.
+by, or sponsored by MacPaw. Pearcleaner and Mole belong to their own authors.
+
+## Platforms
+
+macOS 12 or later, Apple silicon, today. Windows is not supported, and the code
+is not pretending otherwise: launchd paths, the helper script, `statfs`, the
+kernel counters and the trash call are macOS code. Those live in `src/util.rs`,
+`src/helper.rs`, `src/metrics.rs` and `src/scan.rs`, so a port starts there
+rather than in the UI. Nothing is promised until it runs.
+
+The window, the scanners and most of the UI are portable already; the cleanup
+rules are not.
 
 ## Contributing
 
-Bug reports, patches and new cleaner categories are welcome — read
+Bug reports, patches and new cleaner categories are welcome. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first, it is short and mostly about not
 deleting the wrong folder. Two things specific to this project:
 

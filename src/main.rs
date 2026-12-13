@@ -1,16 +1,20 @@
 mod api;
 mod cli;
 mod helper;
+mod metrics;
 mod perf;
 mod protect;
 mod scan;
+mod tray;
+mod update;
 mod util;
 
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::thread;
+use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
+use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
@@ -70,6 +74,10 @@ fn main() {
     let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
 
+    let want_tray = api::settings()["menu_bar"].as_bool().unwrap_or(false)
+        || std::env::var("TIDY_TRAY").is_ok();
+    let mut tray = if want_tray { tray::Tray::new() } else { None };
+
     let mut window_builder = WindowBuilder::new()
         .with_title("Tidy")
         .with_inner_size(LogicalSize::new(1180.0, 800.0))
@@ -108,13 +116,60 @@ fn main() {
         .build(&window)
         .unwrap();
 
+    let mut last_tick = Instant::now();
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
+        if tray.is_some() {
+            *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
+        } else {
+            *control_flow = ControlFlow::Wait;
+        }
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *control_flow = ControlFlow::Exit,
+            } => {
+                if tray.is_some() {
+                    window.set_visible(false);
+                } else {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::MainEventsCleared => {
+                while let Ok(menu) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+                    match tray.as_ref().and_then(|_| tray::Tray::action(&menu)) {
+                        Some(tray::Action::Open) => {
+                            window.set_visible(true);
+                            window.set_focus();
+                        }
+                        Some(tray::Action::Scan) => {
+                            window.set_visible(true);
+                            window.set_focus();
+                            let _ = webview.evaluate_script(
+                                "window.__tidyView && window.__tidyView('cleanup')",
+                            );
+                        }
+                        Some(tray::Action::Update) => {
+                            window.set_visible(true);
+                            window.set_focus();
+                            let _ = webview
+                                .evaluate_script("window.__tidyUpdate && window.__tidyUpdate()");
+                        }
+                        Some(tray::Action::Quit) => std::process::exit(0),
+                        None => {}
+                    }
+                }
+                if let Some(tray) = tray.as_mut() {
+                    if last_tick.elapsed() >= Duration::from_secs(1) {
+                        tray.tick();
+                        last_tick = Instant::now();
+                    }
+                }
+            }
+            Event::NewEvents(StartCause::Init) => {
+                if let Some(tray) = tray.as_mut() {
+                    tray.tick();
+                }
+            }
             Event::UserEvent(UserEvent::Run(script)) => {
                 let _ = webview.evaluate_script(&script);
             }

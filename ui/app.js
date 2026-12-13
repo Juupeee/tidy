@@ -982,6 +982,15 @@ function openSettings() {
       <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Clean system files too</div>
         <div class="row-sub">Shared caches and logs in /Library. ${S.boot?.adminHelper ? 'Cleaned without a password.' : 'Needs admin access once.'}</div></div>
         <button class="switch ${s.system_cleanup ? 'on' : ''}" id="setSys" aria-label="Toggle system cleanup"></button></div>
+      <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Menu bar monitor</div>
+        <div class="row-sub">CPU, memory, disk and network after the window closes. Off by default; changes apply the next time Tidy starts.</div></div>
+        <button class="switch ${s.menu_bar ? 'on' : ''}" id="setTray" aria-label="Toggle the menu bar monitor"></button></div>
+      <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Check for updates when Tidy opens</div>
+        <div class="row-sub">One request to GitHub, and only if you turn this on.</div></div>
+        <button class="switch ${s.check_updates ? 'on' : ''}" id="setUpdates" aria-label="Toggle update checks"></button></div>
+      <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Version ${esc(S.boot.version)}</div>
+        <div class="row-sub">${S.updates && S.updates.updates.length ? `${S.updates.updates.length} newer release${S.updates.updates.length === 1 ? '' : 's'} found.` : 'Check what has changed since this build.'}</div></div>
+        <button class="btn small" id="updateNow">Check now</button></div>
       <div class="row" style="padding:10px 0"><div class="row-main"><div class="row-title">Admin access</div>
         <div class="row-sub">${S.boot.adminHelper ? 'Installed. Nothing will ask for a password again.' : 'Ask macOS once, then this stops prompting.'}</div></div>
         ${S.boot.adminHelper ? '<button class="btn small" id="helperOff">Remove</button>' : '<button class="btn small" id="helperOn">Set up</button>'}</div>
@@ -995,6 +1004,9 @@ function openSettings() {
   const close = () => { wrap.hidden = true; wrap.innerHTML = ''; };
   $('#setPerm').onclick = (e) => e.currentTarget.classList.toggle('on');
   $('#setSys').onclick = (e) => e.currentTarget.classList.toggle('on');
+  $('#setUpdates').onclick = (e) => e.currentTarget.classList.toggle('on');
+  $('#setTray').onclick = (e) => e.currentTarget.classList.toggle('on');
+  $('#updateNow').onclick = () => { close(); checkUpdates(true); };
   const helperBtn = $('#helperOn') || $('#helperOff');
   if (helperBtn) helperBtn.onclick = async () => {
     const action = $('#helperOn') ? 'setup' : 'remove';
@@ -1012,6 +1024,8 @@ function openSettings() {
     const value = {
       permanent_delete: $('#setPerm').classList.contains('on'),
       system_cleanup: $('#setSys').classList.contains('on'),
+      check_updates: $('#setUpdates').classList.contains('on'),
+      menu_bar: $('#setTray').classList.contains('on'),
     };
     const r = await call('settings', { action: 'set', value });
     if (!r.ok) return toast(r.error, true);
@@ -1019,6 +1033,78 @@ function openSettings() {
     close();
     toast('Settings saved');
   };
+}
+
+/* ---------- updates ---------- */
+async function checkUpdates(interactive) {
+  if (S.updateBusy) return;
+  S.updateBusy = true;
+  if (interactive) toast('Checking GitHub…');
+  const r = await call('update', {});
+  S.updateBusy = false;
+  if (!r.ok) return toast(r.error, true);
+  if (!r.data.ok) return interactive ? toast(r.data.error, true) : undefined;
+  S.updates = r.data;
+  const count = r.data.updates.length;
+  if (!count) return interactive ? toast(`Tidy ${r.data.current} is up to date`) : undefined;
+  $('#version').classList.add('has-update');
+  if (interactive) return openUpdates(r.data);
+  toast(`Tidy ${r.data.updates[0].version} is available`);
+}
+
+/** Release notes arrive as Markdown. This renders the parts GitHub actually uses. */
+function renderNotes(markdown) {
+  const inline = (text) => text
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const lines = esc(markdown || '').split('\n');
+  let out = '';
+  let listing = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^[-*] /.test(line)) {
+      if (!listing) { out += '<ul style="margin:4px 0 4px 18px">'; listing = true; }
+      out += `<li>${inline(line.slice(2))}</li>`;
+      continue;
+    }
+    if (listing) { out += '</ul>'; listing = false; }
+    if (!line) { out += '<div style="height:6px"></div>'; continue; }
+    if (line.startsWith('#')) {
+      out += `<div class="row-title" style="margin:10px 0 2px">${inline(line.replace(/^#+\s*/, ''))}</div>`;
+      continue;
+    }
+    out += `<div class="row-sub" style="margin:2px 0">${inline(line)}</div>`;
+  }
+  if (listing) out += '</ul>';
+  return out;
+}
+
+function openUpdates(data) {
+  const updates = data.updates || [];
+  const wrap = $('#modal');
+  wrap.hidden = false;
+  wrap.innerHTML = `<div class="modal" style="width:600px;max-height:82vh;display:flex;flex-direction:column">
+    <h3>${updates.length ? 'Update available' : 'Tidy is up to date'}</h3>
+    <div class="row-sub" style="margin-top:6px">You have ${esc(data.current)}.${updates.length ? ` The newest is ${esc(updates[0].version)}.` : ''}</div>
+    <div style="overflow:auto;margin-top:14px;padding-right:4px">
+      ${updates.map((u) => `<div style="margin-bottom:20px">
+        <div class="row-title">${esc(u.version)}</div>
+        <div class="row-sub" style="margin-bottom:6px">${esc((u.published || '').split('T')[0])}</div>
+        ${renderNotes(u.notes)}
+      </div>`).join('')}
+      ${updates.length ? '' : '<div class="row-sub">Nothing newer has been released.</div>'}
+    </div>
+    <div class="actions">
+      <button class="btn" id="upClose">Close</button>
+      ${updates.length ? '<button class="btn primary" id="upGet">Open download page</button>' : ''}
+    </div>
+  </div>`;
+  const close = () => { wrap.hidden = true; wrap.innerHTML = ''; };
+  $('#upClose').onclick = close;
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  if (updates.length) {
+    $('#upGet').onclick = () => call('open-url', { url: 'https://github.com/Juupeee/tidy/releases/latest' });
+  }
 }
 
 /* ---------- overlays ---------- */
@@ -1184,6 +1270,12 @@ function chrome() {
   if (settings) settings.onclick = openSettings;
   const search = $('#searchBtn');
   if (search) search.onclick = openPalette;
+  const version = $('#version');
+  if (version) {
+    version.style.cursor = 'pointer';
+    version.title = 'Check for updates';
+    version.onclick = () => checkUpdates(true);
+  }
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -1219,6 +1311,15 @@ async function boot() {
   paintVitals();
   chrome();
   setInterval(tick, 4000);
+  if (S.settings.check_updates) setTimeout(() => checkUpdates(false), 1500);
 }
+
+window.__tidyView = (id) => {
+  if (!MODULES.some((m) => m.id === id)) return;
+  S.view = id;
+  renderNav();
+  render();
+};
+window.__tidyUpdate = () => checkUpdates(true);
 
 boot();
