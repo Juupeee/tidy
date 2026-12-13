@@ -6,8 +6,8 @@ command, not repository code.
 ## Who does what
 
 The GitHub account holds the keys: the bank, the release tag, the merge button.
-The day-to-day work — triage, first-pass review, patch drafts, release packaging
-— is done by the maintainer working with an AI assistant. That is disclosed on
+The day-to-day work (triage, first-pass review, patch drafts, release packaging)
+is done by the maintainer working with an AI assistant. That is disclosed on
 purpose in [AI_POLICY.md](../AI_POLICY.md); contributors get the same courtesy
 when they use AI.
 
@@ -39,7 +39,7 @@ through Stripe Express. The parts only the account holder can do:
 3. One tier is enough: "supporter", monthly, whatever amount, no perks promised.
 4. Submit bank and tax details to Stripe. Payouts are monthly, and GitHub takes
    no cut; Stripe's fees apply.
-5. Enable 2FA on the account — required before the profile goes live.
+5. Enable 2FA on the account before the profile goes live.
 
 Then `.github/FUNDING.yml` (already in the repo) puts a Sponsor button on the
 repository. Applications are reviewed manually by GitHub, so allow a few days.
@@ -52,7 +52,7 @@ signed.
 
 Set these once, they do more for discovery than any badge:
 
-- **Description**: `A 1.5 MB macOS cleaner in Rust. Finds junk, project dependency folders and old files. No Electron, no telemetry.`
+- **Description**: `A small macOS cleaner and monitor in Rust. Finds junk, project dependency folders and old files. No Electron, no telemetry.`
 - **Topics**: `macos`, `rust`, `disk-cleaner`, `cleanup`, `developer-tools`,
   `node-modules`.
 - **Social preview**: Settings → General → Social preview → Edit, and upload
@@ -143,7 +143,7 @@ strictly to the CLI commands and the on-disk settings format.
 Dependabot opens PRs weekly. Merge a bump when CI is green and the binary size
 in the build log has not grown noticeably. A dependency that pulls in a hundred
 transitive crates for one helper function is a reason to decline and write the
-twenty lines yourself — that is how this project stays at 1.5 MB.
+twenty lines yourself. That is how this project stays near 2 MB.
 
 ## When a safety bug lands
 

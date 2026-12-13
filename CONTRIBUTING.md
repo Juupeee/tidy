@@ -29,10 +29,15 @@ Not accepted, unless discussed in an issue first:
 - Removing or weakening a confirmation dialog, or any "clean everything" path.
 - Changes to the admin helper model (`/usr/local/libexec/tidy-helper`,
   `/etc/sudoers.d/tidy`).
-- New runtime dependencies. Tidy ships as a 1.5 MB binary and keeps it that way;
+- New runtime dependencies. Tidy ships as a 1.9 MB binary and keeps it that way;
   a new crate needs to earn its weight in the issue.
-- Telemetry, analytics, update checks, crash reporting, or any network call.
-  The app makes none today and should not start.
+- Telemetry, analytics, crash reporting, or any network call other than the
+  update check. That check is one GET to the GitHub releases API, it runs only
+  when the user asks or opts in at launch, and it stays that way.
+- Code that only compiles on one platform without a `cfg` gate, or a portable
+  file growing a macOS path. The cleanup rules are macOS today; the window and
+  the scanners are meant to stay portable so a Windows port does not start by
+  rewriting them.
 - Swapping the shell for Electron, Tauri, a web server, or a framework. The
   point of this project is the small footprint.
 - Rebranding, renaming pages, or moving features between pages.
@@ -69,7 +74,7 @@ cargo run              # opens the app
 ```
 
 The UI is plain HTML, CSS and JavaScript in `ui/`, embedded into the binary at
-compile time. Editing those files requires a rebuild — there is no live reload.
+compile time. Editing those files requires a rebuild; there is no live reload.
 
 ## The test suite
 
@@ -86,8 +91,8 @@ Two layers:
   file for new tests.
 
 If you add a cleaner category, add a test that builds a fake project tree in a
-sandbox and asserts the scanner finds exactly the folders it should — and, just
-as important, ignores source folders.
+sandbox and asserts the scanner finds exactly the folders it should, and, just as
+important, ignores source folders.
 
 ## Before you open a pull request
 

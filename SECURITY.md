@@ -41,7 +41,13 @@ is confirmed, a fix and a release usually follow within two weeks.
   shell.
 - **Reading browser history, cookies and saved logins** requires Full Disk
   Access and only ever reads. Reports that this data leaves the machine would be
-  critical; it should not, and there is no network code to carry it.
+  critical.
+- **The update check is the only network code.** It runs when you press the
+  button, or once at launch if you enable that, and it sends one GET to
+  `api.github.com` with no identifiers. The response is used to show release
+  notes. Anything that sends more than that is a vulnerability.
+- **The menu bar monitor samples kernel counters only.** CPU ticks, memory pages,
+  `statfs` and interface byte counts. It reads no files and needs no permission.
 
 ## Not a vulnerability
 
