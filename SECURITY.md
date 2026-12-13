@@ -1,0 +1,51 @@
+# Security policy
+
+Tidy asks for admin rights once and then deletes files without further prompts.
+That is the design, and it means the interesting bugs here are the ones that make
+it delete something it should have refused.
+
+## Reporting
+
+Use GitHub's private vulnerability reporting: **Security → Report a vulnerability**
+on this repository. Please do not open a public issue first.
+
+Include the Tidy version, your macOS version, the exact steps, and the path that
+was wrongly touched. A macOS log excerpt or a short screen recording helps.
+
+Expect an acknowledgement within 3 days and an assessment within 10. If the issue
+is confirmed, a fix and a release usually follow within two weeks.
+
+## What counts
+
+| Issue | Example |
+| --- | --- |
+| Allowlist bypass | A path outside the allowed roots gets deleted |
+| Traversal or symlink escape | `..` segments or a symlink pointing a safe path at a protected one |
+| Helper abuse | `/usr/local/libexec/tidy-helper` runs a command or path it should refuse |
+| Privilege confusion | Something that turns the passwordless sudo rule into general root |
+| Injection through the UI bridge | Content in the webview reaching the CLI with attacker-chosen arguments |
+
+## What is already known
+
+- **The build is ad hoc signed, not notarised.** macOS will warn on first launch.
+  That is expected for now and is not a vulnerability.
+- **The helper is a shell script with a pattern allowlist.** It is intentionally
+  readable, and it is the part most worth attacking. Reports about it are
+  welcome, especially where the patterns are wider than they look.
+- **Uninstalling an app also removes its login items and privileged helper.**
+  The helper therefore deletes direct children of `/Library/LaunchDaemons`,
+  `/Library/LaunchAgents` and `/Library/PrivilegedHelperTools`, and boots the job
+  out of `launchd` first. Those patterns exist because an uninstall that leaves a
+  root agent running is not an uninstall. Any process running as you can invoke
+  that rule, so the worst case is removing another app's helper, not a root
+  shell.
+- **Reading browser history, cookies and saved logins** requires Full Disk
+  Access and only ever reads. Reports that this data leaves the machine would be
+  critical; it should not, and there is no network code to carry it.
+
+## Not a vulnerability
+
+- Tidy needs your password once to clean `/Library`. Declining it is supported.
+- Tidy can delete files you own. That is the product.
+- The app cannot clean root-owned files on a machine where the helper was never
+  installed.

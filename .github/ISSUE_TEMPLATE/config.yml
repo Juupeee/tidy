@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security issue
+    url: https://github.com/Juupeee/tidy/security/advisories/new
+    about: Anything that makes Tidy delete the wrong file, or that abuses the admin helper, goes here, privately.
+  - name: How to contribute
+    url: https://github.com/Juupeee/tidy/blob/main/CONTRIBUTING.md
+    about: Build steps, test suite, pull request flow, and what the project will not accept.
+  - name: AI policy
+    url: https://github.com/Juupeee/tidy/blob/main/AI_POLICY.md
+    about: If you used AI to write a contribution, read this first.

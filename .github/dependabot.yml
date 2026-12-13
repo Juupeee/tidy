@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      # Most of these are indirect dependencies of tao/wry; one PR is easier to
+      # review than six, and the size budget check catches the pricey ones.
+      tao-wry:
+        patterns:
+          - "tao"
+          - "wry"
+          - "objc2*"
+          - "webkit2gtk*"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

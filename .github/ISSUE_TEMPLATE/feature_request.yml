@@ -1,0 +1,57 @@
+name: Feature request
+description: Suggest a cleaner category, a UI change, or a different behaviour.
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you write: Tidy deliberately has no background daemon, no telemetry
+        and no new runtime dependencies. Requests that need one of those will be
+        declined, kindly.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What can't you do today
+      description: Describe the situation, not the solution.
+      placeholder: |
+        My Xcode derived data grows to 20 GB and Tidy does not list it, so I clean
+        it by hand every week.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like Tidy to do
+      placeholder: |
+        A group under Junk → Xcode for DerivedData, with the standard confirm step.
+    validations:
+      required: true
+
+  - type: textarea
+    id: regenerable
+    attributes:
+      label: "For a new cleaner category: how is the folder rebuilt?"
+      description: Tidy only deletes things that come back without data loss. Name the command or the app action.
+      placeholder: |
+        Xcode rebuilds DerivedData on the next build. Command line equivalent:
+        rm -rf ~/Library/Developer/Xcode/DerivedData/*
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including "I could write it myself" — that is always welcome.
+
+  - type: checkboxes
+    id: fits
+    attributes:
+      label: Fits the project
+      options:
+        - label: This needs no background process and no network access
+          required: true
+        - label: I have read CONTRIBUTING.md
+          required: true

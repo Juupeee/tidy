@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build-and-test
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml pins the channel and the components the checks need.
+      - name: Install toolchain
+        run: rustup show
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test
+
+      - name: Release build
+        run: cargo build --release
+
+      - name: Size budget
+        run: |
+          bytes=$(stat -f%z target/release/tidy)
+          echo "release binary: ${bytes} bytes"
+          # Contributors have to argue for growth; see CONTRIBUTING.md.
+          test "$bytes" -lt 3000000
+
+      # Rendering the icon needs a GUI session, which runners normally have but
+      # which is not worth failing a pull request over.
+      - name: Package the app
+        continue-on-error: true
+        run: ./scripts/package.sh

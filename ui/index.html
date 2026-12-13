@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidy</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="drag-strip" data-drag></div>
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/></svg>
+      </span>
+      <span class="wordmark">tidy</span>
+      <span class="version" id="version"></span>
+    </div>
+
+    <nav class="nav" id="nav" aria-label="Modules"></nav>
+
+    <div class="side-foot">
+      <div class="disk" id="diskMini">
+        <div class="disk-row"><span>Startup disk</span><span class="num" id="diskFree">—</span></div>
+        <div class="bar"><i id="diskBar"></i></div>
+      </div>
+      <button class="ghost-btn" id="settingsBtn">
+        <span class="ico" data-ico="gear"></span>Settings
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="drag-strip grow" data-drag></div>
+      <div class="topbar-tools">
+        <button class="search-trigger" id="searchBtn"><span class="ico" data-ico="search"></span><span>Search</span><kbd>⌘K</kbd></button>
+        <div class="vitals" id="vitals">
+          <span class="vital"><em>CPU</em><b id="vCpu">—</b></span>
+          <span class="vital"><em>RAM</em><b id="vRam">—</b></span>
+          <span class="status-dot" id="statusDot" title="Live monitor"></span>
+        </div>
+      </div>
+    </header>
+
+    <section id="view" class="view"></section>
+  </main>
+</div>
+
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="modal" class="modal-wrap" hidden></div>
+<div id="palette" class="palette-wrap" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
