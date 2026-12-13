@@ -41,7 +41,11 @@ impl Package {
             .join(&self.key.token)
     }
     fn size(&self) -> u64 {
-        dir_size(&self.root()) + self.apps.iter().map(|p| dir_size(p)).sum::<u64>()
+        let mut bytes = dir_size(&self.root());
+        if self.blocked.is_none() {
+            bytes += self.apps.iter().map(|p| dir_size(p)).sum::<u64>();
+        }
+        bytes
     }
 }
 
@@ -62,6 +66,53 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
+fn path_prefixes(dir: &Path, prefixes: &mut Vec<PathBuf>) {
+    let exe = dir.join("brew");
+    if !exe.is_file() {
+        return;
+    }
+    for path in [Some(exe.clone()), exe.canonicalize().ok()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(bin) = path.parent().filter(|p| p.ends_with("bin")) {
+            if let Some(prefix) = bin.parent() {
+                prefixes.push(prefix.to_owned());
+            }
+        }
+    }
+}
+
+fn installer_targets(artifacts: &[Value], apps: &mut Vec<PathBuf>) -> bool {
+    let mut installer = false;
+    for a in artifacts {
+        installer |= a.get("pkg").is_some() || a.get("installer").is_some();
+        for step in a["uninstall"].as_array().into_iter().flatten() {
+            installer |= step.get("pkgutil").is_some();
+            for key in ["delete", "trash"] {
+                let value = &step[key];
+                for name in value.as_str().into_iter().chain(
+                    value
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str),
+                ) {
+                    let path = Path::new(name);
+                    if path.is_absolute()
+                        && path.extension().is_some_and(|s| s == "app")
+                        && !apps.iter().any(|p| p == path)
+                    {
+                        apps.push(path.to_owned());
+                        installer = true;
+                    }
+                }
+            }
+        }
+    }
+    installer
+}
+
 impl Inventory {
     pub fn discover() -> Self {
         let mut inv = Self::default();
@@ -70,9 +121,7 @@ impl Inventory {
             prefixes.push(prefix.into());
         }
         for dir in env::split_paths(&env::var_os("PATH").unwrap_or_default()) {
-            if dir.join("brew").is_file() && dir.ends_with("bin") {
-                prefixes.push(dir.parent().unwrap_or(&dir).into());
-            }
+            path_prefixes(&dir, &mut prefixes);
         }
         prefixes.sort();
         prefixes.dedup();
@@ -171,18 +220,28 @@ impl Inventory {
                                 ok = false;
                             } else if let Some(link) = versions
                                 .iter()
+                                .filter(|v| v.join(src).is_symlink())
                                 .find_map(|v| v.join(src).canonicalize().ok())
                             {
                                 if config.is_null() {
                                     dest = link.clone();
                                 }
                                 ok &= dest == link;
+                            } else {
+                                ok = false;
                             }
                             ok &= dest.is_absolute()
                                 && dest.extension().is_some_and(|s| s == "app")
                                 && dest.canonicalize().ok().as_ref() == Some(&dest)
                                 && !dest.starts_with(prefix.join("Caskroom"));
                             apps.push(dest);
+                        }
+                        if installer_targets(
+                            artifacts.map(Vec::as_slice).unwrap_or_default(),
+                            &mut apps,
+                        ) {
+                            ok = false;
+                            self.uncertain |= apps.is_empty();
                         }
                         // Older receipts may lack artifacts. Preserve ownership via staged links.
                         for v in &versions {
@@ -191,9 +250,13 @@ impl Inventory {
                             }) {
                                 if let Ok(target) = link.canonicalize() {
                                     if !apps.contains(&target) {
-                                        apps.push(target);
+                                        if target.extension().is_some_and(|s| s == "app") {
+                                            apps.push(target);
+                                        }
                                         ok = false;
                                     }
+                                } else {
+                                    ok = false;
                                 }
                             }
                         }
@@ -262,12 +325,15 @@ impl Inventory {
         Ok(owner)
     }
 
-    pub fn listing(&self) -> Value {
+    pub fn listing(&self, icons: bool) -> Value {
         let apps = crate::scan::list_apps()
             .into_iter()
             .map(|app| {
                 let owner = self.owner(Path::new(&app.path));
                 let mut row = json!(app);
+                if icons {
+                    row["icon"] = json!(app_icon(&app.path));
+                }
                 match owner {
                     Ok(Some(p)) => row["key"] = json!(p.key),
                     Err(e) => row["blocked"] = json!(e),
@@ -276,8 +342,28 @@ impl Inventory {
                 row
             })
             .collect::<Vec<_>>();
-        let packages=self.packages.par_iter().map(|p|json!({"key":p.key,"version":p.version,"apps":p.apps,"blocked":p.blocked,"size":p.size()})).collect::<Vec<_>>();
+        let packages=self.packages.par_iter().map(|p| {
+            json!({"key":p.key,"version":p.version,"apps":p.apps,"blocked":p.blocked,"size":p.size()})
+        }).collect::<Vec<_>>();
         json!({"apps":apps,"packages":packages})
+    }
+}
+
+fn app_icon(path: &str) -> Option<String> {
+    use std::ffi::{c_char, CStr, CString};
+    extern "C" {
+        fn tidy_app_icon(path: *const c_char) -> *mut c_char;
+    }
+    let path = CString::new(path).ok()?;
+    // The AppKit bridge returns a strdup-owned base64 PNG.
+    unsafe {
+        let result = tidy_app_icon(path.as_ptr());
+        if result.is_null() {
+            return None;
+        }
+        let png = CStr::from_ptr(result).to_string_lossy().into_owned();
+        libc::free(result.cast());
+        Some(png)
     }
 }
 

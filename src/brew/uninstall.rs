@@ -5,6 +5,43 @@ use std::process::{Command, Stdio};
 
 const CHANGED: &str = "Installation or selection changed. Refresh Apps and preview again.";
 
+pub(super) fn check_config(prefix: &Path) -> Result<(), String> {
+    // brew loads these after the caller's environment, including SUDO_ASKPASS.
+    for path in [
+        PathBuf::from("/etc/homebrew/brew.env"),
+        prefix.join("etc/homebrew/brew.env"),
+        util::home().join(".homebrew/brew.env"),
+    ] {
+        let text = match fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Err("Cannot verify brew.env. Use Terminal.".into()),
+            Ok(text) => text,
+        };
+        for line in text.lines().map(str::trim) {
+            let key = line.split('=').next().unwrap_or_default();
+            if matches!(
+                key,
+                "SUDO_ASKPASS"
+                    | "HOMEBREW_XDG_CONFIG_HOME"
+                    | "HOMEBREW_CASK_OPTS"
+                    | "HOMEBREW_SUDO_ASKPASS"
+            ) || matches!(
+                key,
+                "HOMEBREW_NO_AUTOREMOVE"
+                    | "HOMEBREW_NO_INSTALL_CLEANUP"
+                    | "HOMEBREW_NO_AUTO_UPDATE"
+                    | "HOMEBREW_NO_ANALYTICS"
+            ) && !line.ends_with("=1")
+            {
+                return Err(format!(
+                    "Check {key} in brew.env before using Tidy, or uninstall from Terminal."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Package {
     fn flag(&self) -> &str {
         match self.key.kind {
@@ -13,6 +50,7 @@ impl Package {
         }
     }
     fn brew(&self, args: &[&str]) -> Result<String, String> {
+        check_config(&self.key.prefix)?;
         let bin = self.key.prefix.join("bin");
         let exe = bin.join("brew");
         let real = exe
@@ -178,14 +216,21 @@ pub(super) fn remove_with(
     let inv = discover();
     let pkg = inv.checked(&key)?;
     let fresh = inv.preview(&key)?;
-    if &fresh != plan {
+    if ["package", "bundles", "dry"]
+        .iter()
+        .any(|k| fresh[k] != plan[k])
+    {
         return Err(CHANGED.into());
     }
     let items = fresh["leftovers"].as_array().ok_or(CHANGED)?;
     let mut targets = Vec::new();
     for path in selected {
         let item = items.iter().find(|i| i["path"] == *path).ok_or(CHANGED)?;
-        if targets.contains(&item) {
+        if targets.contains(&item)
+            || !plan["leftovers"]
+                .as_array()
+                .is_some_and(|old| old.contains(item))
+        {
             return Err(CHANGED.into());
         }
         targets.push(item);

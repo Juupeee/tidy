@@ -140,7 +140,7 @@ pub fn dispatch(cmd: &str, args: &Value, emit: Emit) -> Result<Value, String> {
                     "agents": perf::background_items(),
                     "snapshots": perf::snapshots()
                 }),
-                "apps" => crate::brew::Inventory::discover().listing(),
+                "apps" => crate::brew::Inventory::discover().listing(args["icons"] == true),
                 "smart" => {
                     let groups = scan::scan_junk();
                     let total: u64 = groups.iter().map(|g| g.size).sum();

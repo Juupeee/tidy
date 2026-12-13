@@ -60,6 +60,31 @@ impl Fixture {
 }
 
 #[test]
+fn installer_artifacts_and_custom_brew_are_detection_only() {
+    let f = Fixture::new();
+    let receipt = f.cask("installer", &[]);
+    fs::write(receipt,json!({"source":{"version":"1"},"uninstall_artifacts":[{"pkg":["Example.pkg"]},{"uninstall":[{"delete":["/Applications/InstallerDemo.app"]}]}]}).to_string()).unwrap();
+    let inv = f.inventory();
+    assert!(inv
+        .owner(Path::new("/Applications/InstallerDemo.app"))
+        .unwrap()
+        .unwrap()
+        .blocked
+        .is_some());
+    f.fake("exit 5");
+    let alias = f.0.join("custom/bin");
+    fs::create_dir_all(&alias).unwrap();
+    symlink(f.0.join("bin/brew"), alias.join("brew")).unwrap();
+    let mut prefixes = Vec::new();
+    path_prefixes(&alias, &mut prefixes);
+    assert!(prefixes.contains(&f.0));
+    let config = f.0.join("etc/homebrew");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(config.join("brew.env"), "HOMEBREW_NO_AUTOREMOVE=\n").unwrap();
+    assert!(uninstall::check_config(&f.0).is_err());
+}
+
+#[test]
 fn only_selected_package_can_be_removed() {
     let f = Fixture::new();
     let keg = f.formula("sample");
@@ -104,6 +129,70 @@ fn only_selected_package_can_be_removed() {
 }
 
 #[test]
+fn cask_cleanup_rechecks_selected_files() {
+    // Keep HOME private without racing other tests in this process.
+    if env::var_os("TIDY_BREW_FIXTURE").is_none() {
+        let home = Fixture::new();
+        let status = std::process::Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "brew::tests::cask_cleanup_rechecks_selected_files",
+            ])
+            .env("HOME", &home.0)
+            .env("TIDY_BREW_FIXTURE", &home.0)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let home = crate::util::home();
+    assert!(
+        home.starts_with(env::temp_dir().canonicalize().unwrap())
+            && home
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("tidy-brew-")
+    );
+    let f = Fixture::new();
+    f.cask("sample", &["Sample.app"]);
+    let contents = f.0.join("Sample.app/Contents");
+    fs::create_dir(&contents).unwrap();
+    fs::write(contents.join("Info.plist"),r#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.tidy.Sandbox</string></dict></plist>"#).unwrap();
+    let files = [
+        "Caches/test.tidy.Sandbox",
+        "Preferences/test.tidy.Sandbox.plist",
+        "Logs/test.tidy.Sandbox",
+    ]
+    .map(|name| home.join("Library").join(name));
+    for file in &files {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "data").unwrap();
+    }
+    f.fake(
+        r#"if [ "$2" = --dry-run ]; then echo 'Would uninstall Cask sample'; else
+        mv Sample.app removed-app
+        mv Caskroom/sample removed-receipt
+        echo changed >> "$HOME/Library/Preferences/test.tidy.Sandbox.plist"
+    fi"#,
+    );
+    let inv = f.inventory();
+    let plan = inv.preview(&inv.packages[0].key).unwrap();
+    let selected = files[..2]
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let mut stale = plan.clone();
+    stale["leftovers"][0]["stamp"] = json!([]);
+    assert!(remove_with(&stale, &selected, true, || f.inventory()).is_err());
+    let result = remove_with(&plan, &selected, true, || f.inventory()).unwrap();
+    assert_eq!(result["removed"], true);
+    assert_eq!(result["cleaned"], 1);
+    assert_eq!(result["errors"].as_array().unwrap().len(), 1);
+    assert!(!files[0].exists() && files[1].exists() && files[2].exists());
+}
+
+#[test]
 fn cask_must_be_gone_before_cleanup() {
     let f = Fixture::new();
     f.cask("stats", &["Stats.app"]);
@@ -120,6 +209,14 @@ fn cask_must_be_gone_before_cleanup() {
     }
     f.fake("echo 'Would uninstall Cask stats'");
     let plan = f.inventory().preview(&pkg.key).unwrap();
+    let mut unchecked = plan.clone();
+    unchecked["leftovers"] = json!([{"path":"/no/longer/there","stamp":[1,2]}]);
+    assert!(
+        remove_with(&unchecked, &["/no/longer/there".into()], false, || f
+            .inventory())
+        .is_err()
+    );
+    assert!(remove_with(&unchecked, &[], false, || f.inventory()).is_ok());
     let result = remove_with(&plan, &[], false, || f.inventory()).unwrap();
     assert_eq!(result["removed"], false);
     assert!(app.exists());
