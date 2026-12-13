@@ -33,7 +33,7 @@ body:
     id: version
     attributes:
       label: Tidy version
-      description: Look next to the Tidy logo in the sidebar or open Settings.
+      description: Open Settings or run `/Applications/Tidy.app/Contents/MacOS/tidy version` in Terminal.
       placeholder: "0.1.1"
     validations:
       required: true
@@ -68,5 +68,8 @@ body:
     id: logs
     attributes:
       label: Anything in the log
-      description: Paste the relevant error lines. Remove personal paths, app names and network details before posting.
+      description: |
+        Quit Tidy, then run `/Applications/Tidy.app/Contents/MacOS/tidy` in Terminal.
+        Paste only the relevant errors, such as `tray:` messages. Remove personal paths,
+        app names and network details before posting.
       render: shell
