@@ -5,9 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        If this is about a file Tidy deleted that it should have left alone, stop
-        here and read [SECURITY.md](../blob/main/SECURITY.md) — report it privately
-        instead, not in a public issue.
+        If Tidy deleted a file it should have left alone, please
+        [report it privately](https://github.com/Juupeee/tidy/security/advisories/new).
 
   - type: textarea
     id: what-happened
@@ -34,8 +33,8 @@ body:
     id: version
     attributes:
       label: Tidy version
-      description: Shown under the sidebar logo, or from `./target/release/tidy stats`.
-      placeholder: "0.1.0"
+      description: Look next to the Tidy logo in the sidebar or open Settings.
+      placeholder: "0.1.1"
     validations:
       required: true
 
@@ -69,5 +68,5 @@ body:
     id: logs
     attributes:
       label: Anything in the log
-      description: Run the app from a terminal to see errors, or paste the console output.
+      description: Paste the relevant error lines. Remove personal paths, app names and network details before posting.
       render: shell
