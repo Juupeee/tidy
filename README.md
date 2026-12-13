@@ -11,7 +11,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57d9a3.svg" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/macOS-12%2B-a2a8b0.svg" alt="macOS 12 or later">
-  <img src="https://img.shields.io/badge/app-1.9%20MB-ff6b3a.svg" alt="1.9 MB">
+  <img src="https://img.shields.io/badge/binary-1.9%20MB-ff6b3a.svg" alt="1.9 MB binary">
   <img src="https://img.shields.io/badge/network-on%20request-57d9a3.svg" alt="network only when asked">
   <a href="https://github.com/Juupeee/tidy/actions/workflows/ci.yml"><img src="https://github.com/Juupeee/tidy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
@@ -26,9 +26,9 @@ you turn on the menu bar monitor.
 
 ## Why another cleaner
 
-- **It is small.** The whole app is 1.9 MB, against 521 MB for CleanMyMac 5 on
-  the same disk. It starts instantly and stays out of Activity Monitor unless
-  you ask it for a menu bar monitor.
+- **It is small.** The binary is 1.9 MB and the app bundle 2.3 MB, against 521 MB
+  for CleanMyMac 5 on the same disk. It starts instantly and stays out of
+  Activity Monitor unless you ask it for a menu bar monitor.
 - **It tells you what it will delete.** Every list is a set of real paths with
   real sizes, measured as allocated blocks so they match Finder and `du`. Nothing
   runs until you confirm.
@@ -192,7 +192,7 @@ trade-offs are visible.
 | Disk treemap | yes | no | yes (`mo analyze`) | yes |
 | Live CPU, memory, disk | yes, opt-in menu bar | no | yes (`mo status`) | yes |
 | Cleans on its own | no | when apps hit the Trash | no | scheduled, menu bar |
-| Size on disk | 1.9 MB | not installed here | 11 MB² | 521 MB¹ |
+| Size on disk | 1.9 MB binary, 2.3 MB app | not installed here | 11 MB² | 521 MB¹ |
 | Network | GitHub, only on request | not checked | release notes, updates | analytics, updates |
 
 ¹ Measured on this Mac while CleanMyMac 5.7.6 was installed.
@@ -214,7 +214,7 @@ been on hold since early 2026.
 CleanMyMac has the most features, the only notarised download, and a subscription
 price. Pearcleaner is the closest free replacement if you want a window and a
 Trash watcher. Mole is the better choice for scripting, and more careful about
-what it deletes. Tidy is 1.9 MB, contacts one host only when you ask, and starts
+what it deletes. Tidy stays under 2 MB, contacts one host only when you ask, and starts
 nothing in the background unless you enable the monitor.
 
 CleanMyMac is a trademark of MacPaw Inc. Tidy is not affiliated with, endorsed
