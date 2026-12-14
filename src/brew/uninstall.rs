@@ -123,12 +123,46 @@ pub(super) fn parse_preview(pkg: &Package, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn identity(path: &Path) -> Option<Value> {
+// A directory's own timestamps do not change when a nested file is edited.
+// Measure and fingerprint the same tree without reading files or following links.
+fn measure(path: &Path, hash: &mut blake3::Hasher) -> std::io::Result<u64> {
+    let md = path.symlink_metadata()?;
+    hash.update(path.as_os_str().as_encoded_bytes())
+        .update(&[0]);
+    for field in [
+        md.dev(),
+        md.ino(),
+        md.len(),
+        md.ctime() as u64,
+        md.ctime_nsec() as u64,
+    ] {
+        hash.update(&field.to_le_bytes());
+    }
+    if !md.is_dir() {
+        return Ok(if md.is_file() {
+            util::file_size(&md)
+        } else {
+            0
+        });
+    }
+    let mut children = fs::read_dir(path)?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    children.sort_unstable();
+    children.iter().map(|p| measure(p, hash)).sum()
+}
+
+fn snapshot(path: &Path) -> Option<(Value, u64)> {
     if !util::safe_target(path) || path.canonicalize().ok()? != path {
         return None;
     }
-    let md = path.symlink_metadata().ok()?;
-    Some(json!([md.dev(), md.ino(), md.ctime(), md.ctime_nsec()]))
+    let mut hash = blake3::Hasher::new();
+    let size = measure(path, &mut hash).ok()?;
+    Some((json!(hash.finalize().to_hex().to_string()), size))
+}
+
+fn identity(path: &Path) -> Option<Value> {
+    snapshot(path).map(|(stamp, _)| stamp)
 }
 
 fn extension_ids(app: &Path, id: &str) -> Vec<String> {
@@ -249,20 +283,20 @@ impl Inventory {
             }
         }
         for (relative, proof) in candidates {
+            let candidate = relative.to_lowercase();
             if self.packages.iter().any(|other| {
                 other.key != pkg.key
-                    && other
-                        .user_hints
-                        .iter()
-                        .any(|s| s.eq_ignore_ascii_case(&relative))
+                    && other.user_hints.iter().any(|s| {
+                        let claim = s.to_lowercase();
+                        Path::new(&claim).starts_with(&candidate)
+                            || Path::new(&candidate).starts_with(&claim)
+                    })
             }) {
                 continue;
             }
             let path = library.join(relative);
-            if let Some(stamp) = identity(&path) {
-                leftovers.push(
-                    json!({"path":path,"stamp":stamp,"size":dir_size(&path),"group_stamp":proof}),
-                );
+            if let Some((stamp, size)) = snapshot(&path) {
+                leftovers.push(json!({"path":path,"stamp":stamp,"size":size,"group_stamp":proof}));
             }
         }
     }
@@ -306,7 +340,13 @@ impl Inventory {
                 .filter(|id| valid_token(id) && id.contains('.'))
                 .ok_or("Cannot verify the app's bundle identifier.")?;
             let md = app.metadata().map_err(|_| CHANGED)?;
-            bundles.push(json!([id, info["CFBundleVersion"], md.dev(), md.ino()]));
+            bundles.push(json!([
+                id,
+                info["CFBundleVersion"],
+                info["CFBundleShortVersionString"],
+                md.dev(),
+                md.ino()
+            ]));
             self.app_data(pkg, app, id, &mut leftovers);
         }
         leftovers.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
@@ -391,8 +431,7 @@ pub(super) fn remove_with(
                 errors.push(format!("Skipped changed item: {}", path.display()));
                 continue;
             }
-            let (_, failures) = util::delete(std::slice::from_ref(&path), permanent);
-            if failures.is_empty() && gone(&path) {
+            if util::remove_user_target(&path, permanent).is_ok() && gone(&path) {
                 cleaned += 1;
             } else {
                 errors.push(format!("Could not remove {}", path.display()));

@@ -100,7 +100,7 @@ fn installer_targets(artifacts: &[Value], apps: &mut Vec<PathBuf>) -> bool {
     for a in artifacts {
         installer |= a.get("pkg").is_some() || a.get("installer").is_some();
         for step in a["uninstall"].as_array().into_iter().flatten() {
-            installer |= step.get("pkgutil").is_some();
+            installer |= step.get("pkgutil").is_some() || step.get("script").is_some();
             for key in ["delete", "trash"] {
                 for name in strings(&step[key]) {
                     let path = Path::new(name);
@@ -198,7 +198,11 @@ impl Inventory {
                             .unwrap_or("/Applications");
                         let artifacts = data["uninstall_artifacts"].as_array();
                         for artifact in artifacts.into_iter().flatten() {
-                            for step in artifact["zap"].as_array().into_iter().flatten() {
+                            for step in ["zap", "uninstall"]
+                                .into_iter()
+                                .filter_map(|k| artifact[k].as_array())
+                                .flatten()
+                            {
                                 let paths = strings(&step["trash"]).chain(strings(&step["delete"]));
                                 user_hints.extend(
                                     paths
@@ -221,13 +225,18 @@ impl Inventory {
                                 ok = false;
                                 continue;
                             };
-                            let name = a["app"][1]["target"].as_str().unwrap_or(src);
-                            let Some(base) = Path::new(name).file_name() else {
+                            let target = a["app"][1]["target"].as_str().map(Path::new);
+                            let Some(base) = Path::new(src).file_name() else {
                                 self.uncertain = true;
                                 ok = false;
                                 continue;
                             };
-                            let mut dest = Path::new(appdir).join(base);
+                            let expand = |p: &Path| match p.strip_prefix("~") {
+                                Ok(rest) => crate::util::home().join(rest),
+                                Err(_) => p.to_owned(),
+                            };
+                            let mut dest = expand(Path::new(appdir))
+                                .join(expand(target.unwrap_or(Path::new(base))));
                             let relative = Path::new(src);
                             if !relative
                                 .components()
@@ -239,10 +248,13 @@ impl Inventory {
                                 .filter(|v| v.join(src).is_symlink())
                                 .find_map(|v| v.join(src).canonicalize().ok())
                             {
-                                if config.is_null() {
+                                if config.is_null() && target.is_none() {
                                     dest = link.clone();
                                 }
-                                ok &= dest == link;
+                                if dest != link {
+                                    ok = false;
+                                    apps.push(link);
+                                }
                             } else {
                                 ok = false;
                             }

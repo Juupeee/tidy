@@ -85,6 +85,35 @@ fn installer_artifacts_and_custom_brew_are_detection_only() {
 }
 
 #[test]
+fn script_only_receipt_cannot_exclude_installer_ownership() {
+    let f = Fixture::new();
+    let receipt = f.cask("installer", &[]);
+    fs::write(receipt, json!({"source":{"version":"1"},"uninstall_artifacts":[{"uninstall":[{"script":{"executable":"remove"}}]}]}).to_string()).unwrap();
+    let inv = f.inventory();
+    assert!(inv.packages[0].blocked.is_some());
+    assert!(inv.owner(Path::new("/Applications/Unknown.app")).is_err());
+}
+
+#[test]
+fn nested_app_target_keeps_its_explicit_directory() {
+    let f = Fixture::new();
+    let receipt = f.cask("sample", &[]);
+    let dest = f.0.join("Applications/Sample.app");
+    fs::create_dir_all(&dest).unwrap();
+    let nested = f.0.join("Caskroom/sample/1/Release");
+    fs::create_dir_all(&nested).unwrap();
+    symlink(&dest, nested.join("Source.app")).unwrap();
+    fs::write(
+        receipt.with_file_name("config.json"),
+        json!({"explicit":{"appdir":f.0}}).to_string(),
+    )
+    .unwrap();
+    fs::write(receipt, json!({"source":{"version":"1"},"uninstall_artifacts":[{"app":["Release/Source.app",{"target":dest}]}]}).to_string()).unwrap();
+    let inv = f.inventory();
+    assert_eq!(inv.owner(&dest).unwrap().unwrap().key.token, "sample");
+}
+
+#[test]
 fn only_selected_package_can_be_removed() {
     let f = Fixture::new();
     let keg = f.formula("sample");
@@ -262,20 +291,46 @@ fn cask_cleanup_rechecks_selected_files() {
         .unwrap()
         .iter()
         .any(|p| p["path"] == json!(support)));
-    fs::write(&other, json!({"source":{"version":"1"},"uninstall_artifacts":[{"zap":[{"delete":"~/Library/Application Support/Sample"}]}]}).to_string()).unwrap();
-    assert!(remove_with(
-        &plan,
-        &[support.to_string_lossy().into_owned()],
-        true,
-        || f.inventory()
-    )
-    .is_err());
+    for claim in [
+        "~/Library/Application Support/Sample",
+        "~/Library/Application Support/sample/Profile",
+        "~/Library/Application Support/",
+    ] {
+        fs::write(
+            &other,
+            json!({"source":{"version":"1"},"uninstall_artifacts":[{"zap":[{"delete":claim}]}]})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(
+            remove_with(
+                &plan,
+                &[support.to_string_lossy().into_owned()],
+                true,
+                || f.inventory()
+            )
+            .is_err(),
+            "{claim}"
+        );
+    }
     fs::write(
         &other,
         r#"{"source":{"version":"1"},"uninstall_artifacts":[]}"#,
     )
     .unwrap();
     let group = library.join(dirs[4]);
+    let profile = support.join("profile");
+    fs::write(&profile, "old").unwrap();
+    let before = f.inventory().preview(&inv.packages[0].key).unwrap();
+    fs::write(&profile, "new").unwrap();
+    assert!(remove_with(
+        &before,
+        &[support.to_string_lossy().into_owned()],
+        true,
+        || f.inventory()
+    )
+    .is_err());
+    assert!(receipt.exists());
     // Restoring the original metadata also changed its stamp. Preview it again.
     let plan = f.inventory().preview(&inv.packages[0].key).unwrap();
     let selected = files[..2]
@@ -336,6 +391,8 @@ fn cask_must_be_gone_before_cleanup() {
         remove_with(&plan, &[], false, || f.inventory()).unwrap()["removed"],
         false
     );
+    fs::write(app.join("Contents/Info.plist"),r#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.tidy.FixtureOnly</string><key>CFBundleShortVersionString</key><string>2</string></dict></plist>"#).unwrap();
+    assert!(remove_with(&plan, &[], false, || f.inventory()).is_err());
     fs::rename(&app, f.0.join("old")).unwrap();
     assert!(remove_with(&plan, &[], false, || f.inventory()).is_err());
 }
