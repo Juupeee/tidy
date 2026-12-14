@@ -159,6 +159,17 @@ pub fn delete(paths: &[PathBuf], permanent: bool) -> (u64, Vec<String>) {
     (freed, errors)
 }
 
+pub fn remove_user_target(p: &Path, permanent: bool) -> Result<(), String> {
+    if !safe_target(p) {
+        return Err(format!("refused: {}", p.display()));
+    }
+    if permanent {
+        rm_rf(p).map_err(|e| e.to_string())
+    } else {
+        trash::delete(p).map_err(|e| e.to_string())
+    }
+}
+
 /// Removes what the user owns; asks for the admin password once for the rest.
 /// System caches and logs are deleted outright: root-owned files cannot go to
 /// the user's Trash, and everything here is rebuilt by macOS on demand.
@@ -187,12 +198,7 @@ fn delete_maybe_admin(
             blocked.push((p.clone(), size));
             continue;
         }
-        let result = if permanent {
-            rm_rf(p).map_err(|e| e.to_string())
-        } else {
-            trash::delete(p).map_err(|e| e.to_string())
-        };
-        match result {
+        match remove_user_target(p, permanent) {
             Ok(_) => freed += size,
             Err(e) => {
                 if allow_admin && is_permission(&e) {

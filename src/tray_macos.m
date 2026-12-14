@@ -7,6 +7,18 @@
 
 static NSString *const reopenNotification = @"app.tidy.cleaner.reopen";
 
+char *tidy_app_icon(const char *path) {
+    @autoreleasepool {
+        NSImage *image = [NSWorkspace.sharedWorkspace iconForFile:[NSString stringWithUTF8String:path]];
+        NSRect rect = NSMakeRect(0, 0, 64, 64);
+        CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
+        if (!cg) return NULL;
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cg];
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        return png ? strdup([png base64EncodedStringWithOptions:0].UTF8String) : NULL;
+    }
+}
+
 void tidy_request_reopen(void) {
     @autoreleasepool {
         [NSDistributedNotificationCenter.defaultCenter postNotificationName:reopenNotification

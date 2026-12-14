@@ -98,6 +98,10 @@ const S = {
   clutterTab: 'large',
   apps: null,
   appQuery: '',
+  appTab: 'apps',
+  packages: [],
+  appRequest: 0,
+  removing: false,
   appSel: null,
   leftovers: null,
   privacy: null,
@@ -166,10 +170,10 @@ const isDup = (g) => g.id.startsWith('dup_');
 
 /// Long paths get the home folder folded to ~, then the head is clipped so the
 /// end (which is the part that tells you where the file lives) stays readable.
-function shortPath(p) {
+function shortPath(p, clip = true) {
   const h = S.boot?.home || '';
   let s = h && p.startsWith(h) ? '~' + p.slice(h.length) : p;
-  if (s.length > 62) s = '…' + s.slice(s.length - 61);
+  if (clip && s.length > 62) s = '…' + s.slice(s.length - 61);
   return s;
 }
 
@@ -464,45 +468,75 @@ function paintPulse() {
 }
 
 /* ---------- apps ---------- */
+function appRows() {
+  return S.appTab === 'apps' ? S.apps : S.packages.filter(p => p.key.kind === S.appTab);
+}
+
+function brewPanel(app) {
+  const { key } = app;
+  const pkg = S.brewPlan?.package || S.packages.find(p => p.key.token === key?.token && p.key.kind === key.kind && p.key.prefix === key.prefix);
+  const files = S.brewPlan?.leftovers || [];
+  return `<div class="card brew-panel">
+    <div class="card-head"><h2>${esc(key?.token || app.name)}</h2><span class="meta">${esc(pkg?.version || app.version)}</span></div>
+    <div class="card-body">
+    ${key ? `<div class="row"><div class="row-main"><div class="row-title">Homebrew ${key.kind}</div>
+      <div class="row-sub">${esc(key.prefix)}</div>${(pkg?.apps || []).map(path => `<div class="row-sub">${esc(shortPath(path))}</div>`).join('')}</div></div>` : ''}
+    ${S.appError ? `<div class="row"><div class="row-main"><div class="row-title">Uninstall unavailable</div><div class="row-sub">${esc(S.appError)}</div></div></div>` :
+      S.checkingBrew ? '<div class="row"><div class="row-sub">Checking Homebrew…</div></div><div class="progress-line"><i></i></div>' :
+      !S.brewPlan ? '<div class="row"><div class="row-sub">Preview runs Homebrew to check what would be removed. Homebrew may download package metadata.</div></div>' :
+      `<div class="row"><div class="row-main"><div class="row-title">${icon('check')} ${key.kind === 'formula' ? 'No installed dependents' : 'One package to remove'}</div>
+        <div class="row-sub">${files.length ? 'Choose what to remove after uninstall. Folders can contain saved data.' : 'Tidy will keep your settings and data.'}</div></div></div>
+      ${files.map(i => `<label class="row"><input class="brew-file" type="checkbox" value="${esc(i.path)}"><span class="row-main row-sub" title="${esc(i.path)}">${esc(shortPath(i.path, false))}</span><span class="row-size">${fmt(i.size)}</span></label>`).join('')}`}
+    </div>
+    <div class="brew-footer">${!S.brewPlan && !S.appError ? `<button class="btn" data-act="brew-preview" ${S.checkingBrew ? 'disabled' : ''}>Preview uninstall</button>` :
+      `<button class="btn danger" data-act="brew-remove" ${!S.brewPlan || S.removing ? 'disabled' : ''}>${S.removing ? 'Uninstalling…' : 'Uninstall via Homebrew'}</button>`}</div>
+  </div>`;
+}
+
 function viewApps() {
   if (!S.apps) {
     if (S.busy !== 'apps') loadApps();
     return head({ eyebrow: 'Files', title: 'Apps', sub: 'What is installed, how much room it takes, and what it leaves behind.' }) +
       '<div class="card pad"><div class="row-title">Reading application bundles…</div><div class="progress-line"><i></i></div></div>';
   }
-  const apps = S.apps;
+  const apps = appRows();
+  const tabs = { apps: 'Apps', cask: 'Casks', formula: 'Formulae' };
   return head({
     eyebrow: 'Files',
     title: 'Apps',
-    sub: `${apps.length} installed. Pick one to see its leftovers.`,
+    sub: `${apps.length} installed. Choose ${S.appTab === 'apps' ? 'an app' : 'a package'} to see what it includes.`,
     actions: `<button class="btn" data-act="scan-apps">${icon('refresh')} Refresh</button>`,
   }) + `
   <div class="split" style="margin-bottom:14px">
+    ${S.packages.length ? `<div class="tabs">${Object.entries(tabs).map(([id, name]) => `<button class="tab ${S.appTab === id ? 'active' : ''}" data-app-tab="${id}" aria-pressed="${S.appTab === id}">${name}</button>`).join('')}</div>` : ''}
     <label class="search-trigger" style="flex:1;max-width:320px">${icon('search')}
-      <input id="appSearch" class="input" style="border:0;background:none;height:26px;padding:0" placeholder="Filter apps" value="${esc(S.appQuery)}">
+      <input id="appSearch" class="input" style="border:0;background:none;height:26px;padding:0" placeholder="Filter ${tabs[S.appTab].toLowerCase()}" value="${esc(S.appQuery)}">
     </label>
   </div>
   <div class="grid two" style="align-items:start">
-    <div class="card"><div class="card-body" style="max-height:560px;overflow:auto" id="appList">
-      ${apps.map((a) => `<div class="row ${S.appSel?.path === a.path ? 'selected' : ''}" data-app="${esc(a.path)}" data-name="${esc((a.name + ' ' + a.bundle_id).toLowerCase())}">
+    <div class="card"><div class="card-body" id="appList">
+      ${apps.map((a, i) => `<button class="row ${S.appSel === a ? 'selected' : ''}" data-app="${i}" data-name="${esc([a.name, a.bundle_id, a.key?.token, ...(a.apps || [])].join(' ').toLowerCase())}">
+        ${a.icon ? `<img width="30" height="30" alt="" src="data:image/png;base64,${a.icon}">` : icon(a.key ? 'layers' : 'apps')}
         <div class="row-main"><div class="row-title">${esc(a.name)} ${a.version ? `<span class="tag">${esc(a.version)}</span>` : ''}</div>
-        <div class="row-sub">${esc(a.bundle_id || 'no bundle id')} · ${a.last_used ? esc(a.last_used.slice(0, 16)) : 'never opened'}</div></div>
+        <div class="row-sub">${a.key ? `Homebrew ${esc(a.key.kind)} · ${esc(a.path ? a.key.token : a.key.prefix)}` : `${esc(a.bundle_id || 'no bundle id')} · ${a.last_used ? esc(a.last_used.slice(0, 16)) : 'never opened'}`}</div></div>
         <span class="row-size">${fmt(a.size)}</span>
-      </div>`).join('')}
+      </button>`).join('')}
+      <div id="noApps" class="row-sub" hidden>No matching items.</div>
     </div></div>
+    ${S.appSel?.key || S.appSel?.blocked ? brewPanel(S.appSel) : `
     <div class="card"><div class="card-head"><h2>${S.appSel ? esc(S.appSel.name) : 'Leftovers'}</h2>
       <span class="meta">${S.leftovers ? fmt(S.leftovers.reduce((x, i) => x + i.size, 0)) : ''}</span></div>
       <div class="card-body" style="max-height:520px;overflow:auto">
-      ${!S.appSel ? '<div class="row"><div class="row-sub">Choose an app on the left.</div></div>' :
-        S.busy === 'leftovers' ? '<div class="row"><div class="row-sub">Collecting related files…</div></div>' :
+      ${!S.appSel ? '<div class="row"><div class="row-sub">Choose an item on the left.</div></div>' :
+        !S.leftovers ? '<div class="row"><div class="row-sub">Collecting related files…</div></div>' :
         S.leftovers?.length ? S.leftovers.map((i) => `<div class="row">
           <div class="row-main"><div class="row-title">${esc(i.name)}</div><div class="row-sub">${esc(i.path)}</div></div>
           <span class="row-size">${fmt(i.size)}</span></div>`).join('') :
         '<div class="row"><div class="row-sub">Nothing left behind for this app.</div></div>'}
       </div>
-      ${S.appSel ? `<div style="padding:12px 16px;border-top:1px solid var(--line-soft);display:flex;gap:8px;justify-content:flex-end">
+      ${S.appSel && S.leftovers ? `<div style="padding:12px 16px;border-top:1px solid var(--line-soft);display:flex;gap:8px;justify-content:flex-end">
         <button class="btn danger" data-act="uninstall">Uninstall ${esc(S.appSel.name)}</button></div>` : ''}
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -511,6 +545,7 @@ function applyAppFilter() {
   $$('#appList .row').forEach((row) => {
     row.hidden = q !== '' && !row.dataset.name.includes(q);
   });
+  $('#noApps').hidden = !!$('#appList .row:not([hidden])');
 }
 
 /* ---------- bulk ---------- */
@@ -639,7 +674,11 @@ function wire() {
       S.sel.has(p) ? S.sel.delete(p) : S.sel.add(p);
       render(); return;
     }
-    if (t.dataset.app) return selectApp(t.dataset.app);
+    if (t.dataset.appTab) {
+      S.appTab = t.dataset.appTab; S.appSel = null; S.appQuery = ''; S.appRequest++;
+      return render();
+    }
+    if (t.dataset.app) return selectApp(appRows()[Number(t.dataset.app)]);
     if (t.dataset.drill) return loadSpace(t.dataset.drill);
     if (t.dataset.reveal) return call('reveal', { path: t.dataset.reveal });
     if (t.dataset.clear) return clearPrivacy(t.dataset.clear, t.dataset.cat);
@@ -653,7 +692,7 @@ function wire() {
     if (act === 'scan-malware') return loadMalware();
     if (act === 'scan-privacy') return loadPrivacy();
     if (act === 'scan-perf') return loadPerf();
-    if (act === 'scan-apps') { S.apps = null; S.appSel = null; S.leftovers = null; render(); return; }
+    if (act === 'scan-apps') { S.appRequest++; S.apps = null; S.appSel = null; S.leftovers = null; render(); return; }
     if (act === 'scan-clutter') return loadBulk(true);
     if (act === 'space-scan') return loadSpace($('#spacePath').value.trim());
     if (act === 'select-all') return selectAll();
@@ -663,6 +702,8 @@ function wire() {
     if (act === 'agent-remove') return removeAgent(t.dataset.path);
     if (act === 'snap-remove') return removeSnapshot(t.dataset.name);
     if (act === 'uninstall') return uninstall();
+    if (act === 'brew-remove') return uninstallBrew();
+    if (act === 'brew-preview') return selectApp(S.appSel, true);
     if (act === 'shred') return shred();
     if (act === 'shred-pick') return pickShredFiles();
     if (act === 'shred-drop') {
@@ -680,7 +721,10 @@ function wire() {
   };
 
   const search = $('#appSearch');
-  if (search) search.oninput = () => { S.appQuery = search.value; applyAppFilter(); };
+  if (search) {
+    applyAppFilter();
+    search.oninput = () => { S.appQuery = search.value; applyAppFilter(); };
+  }
   if (S.view === 'spacelens' && S.spaceTree) requestAnimationFrame(drawTreemap);
 }
 
@@ -783,21 +827,62 @@ async function loadPerf() {
 
 async function loadApps() {
   S.busy = 'apps';
-  const r = await call('scan', { kind: 'apps' });
+  const r = await call('scan', { kind: 'apps', icons: true });
   S.busy = null;
-  if (r.ok) S.apps = r.data.apps; else toast(r.error, true);
+  S.apps = r.ok ? r.data.apps : [];
+  if (!r.ok) toast(r.error, true);
+  S.packages = (r.data?.packages || []).map(p => ({ ...p, name: p.key.token, icon: S.apps.find(a => p.apps.includes(a.path))?.icon }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!S.packages.length) S.appTab = 'apps';
   render();
 }
 
-async function selectApp(path) {
-  const app = S.apps.find((a) => a.path === path);
-  if (!app) return;
-  S.appSel = app; S.leftovers = null; S.busy = 'leftovers'; render();
-  const r = await call('leftovers', { bundle_id: app.bundle_id, app_name: app.name });
-  S.busy = null;
-  S.leftovers = r.ok ? r.data.items : [];
-  if (!r.ok) toast(r.error, true);
+async function selectApp(app, preview = false) {
+  if (!app || S.removing) return;
+  const request = ++S.appRequest;
+  const scroll = $('#appList').scrollTop;
+  S.appSel = app; S.leftovers = null; S.brewPlan = null; S.appError = app.blocked;
+  S.checkingBrew = preview;
   render();
+  $('#appList').scrollTop = scroll;
+  if (app.blocked || (app.key && !preview)) return;
+  const r = app.key ? await call('brew_preview', { key: app.key }) :
+    await call('leftovers', { bundle_id: app.bundle_id, app_name: app.name });
+  if (request !== S.appRequest || S.appSel !== app) return;
+  if (app.key) {
+    S.checkingBrew = false;
+    if (r.ok) S.brewPlan = r.data; else S.appError = r.error;
+  } else if (r.ok) S.leftovers = r.data.items;
+  else { S.appSel = null; toast(r.error, true); }
+  if (S.view === 'applications') {
+    const top = $('#appList').scrollTop;
+    render(); $('#appList').scrollTop = top;
+  }
+}
+
+async function uninstallBrew() {
+  const plan = S.brewPlan;
+  if (!plan || S.removing || !S.appSel?.key) return;
+  const { key, version, apps } = plan.package;
+  const selected = $$('.brew-file:checked').map(el => el.value);
+  const permanent = !!S.settings.permanent_delete;
+  const body = [
+    `${key.prefix} · ${key.kind} · ${version}`,
+    apps.length ? `Tidy will ask these apps to quit: ${apps.map(p => p.split('/').pop()).join(', ')}.` : '',
+    'Homebrew checked that only this package will be removed. Its uninstall steps may permanently delete files.',
+    selected.length ? `Tidy will then ${permanent ? 'permanently delete' : 'move'} ${selected.length} selected item${selected.length === 1 ? '' : 's'}${permanent ? '' : ' to the Trash'}.` : 'Tidy will keep related files.',
+  ].filter(Boolean).join('\n\n');
+  if (!await confirmDialog({ title: `Uninstall ${key.token} via Homebrew?`, body, confirm: 'Uninstall' })) return;
+  if (S.removing || S.brewPlan !== plan) return;
+  S.removing = true; render();
+  const r = await call('brew_uninstall', { plan, selected, permanent });
+  S.removing = false; S.appSel = null; S.brewPlan = null; S.apps = null;
+  render();
+  const history = await call('history');
+  if (history.ok) S.boot.history = history.data;
+  if (!r.ok) return toast(r.error, true);
+  const status = r.data.removed ? `Removed ${key.token}` : `Could not verify removal of ${key.token}`;
+  toast([status, ...r.data.errors].join(' · '), !!r.data.errors.length);
 }
 
 const BULK_KIND = { large: 'large', dups: 'dups', installers: 'installers', downloads: 'downloads' };
@@ -900,7 +985,9 @@ async function removeSnapshot(name) {
 }
 
 async function uninstall() {
-  if (!S.appSel) return;
+  const app = S.appSel;
+  if (!app || app.key || app.blocked || !S.leftovers) return;
+  const permanent = !!S.settings.permanent_delete;
   const leftovers = (S.leftovers || []).map((i) => i.path);
   const system = leftovers.filter((p) => p.startsWith('/Library/')).length;
   const body = [
@@ -913,13 +1000,13 @@ async function uninstall() {
       : '',
   ].filter(Boolean).join(' ');
   const ok = await confirmDialog({
-    title: `Uninstall ${S.appSel.name}?`,
+    title: `Uninstall ${app.name}?`,
     body,
     confirm: 'Uninstall',
     danger: true,
   });
-  if (!ok) return;
-  const r = await call('uninstall', { app_path: S.appSel.path, leftovers, permanent: !!S.settings.permanent_delete });
+  if (!ok || S.appSel !== app || permanent !== !!S.settings.permanent_delete) return;
+  const r = await call('uninstall', { app_path: app.path, leftovers, permanent });
   if (!r.ok) return toast(r.error, true);
   toast(r.data.errors.length ? `${r.data.errors.length} item(s) could not be moved` : `Uninstalled · ${fmt(r.data.freed)} freed`, r.data.errors.length > 0);
   S.appSel = null; S.leftovers = null; S.apps = null; render();
@@ -996,7 +1083,7 @@ function openSettings() {
         ${S.boot.adminHelper ? '<button class="btn small" id="helperOff">Remove</button>' : '<button class="btn small" id="helperOn">Set up</button>'}</div>
       <div>
         <div class="row-title" style="margin-bottom:8px">Recent removals</div>
-        ${(S.boot.history || []).slice(0, 6).map((h) => `<div class="row" style="padding:6px 0"><div class="row-sub">${rel(h.at)} · ${h.items} item${h.items === 1 ? '' : 's'} · ${fmt(h.freed)}</div></div>`).join('') || '<div class="row-sub">None yet.</div>'}
+        ${(S.boot.history || []).slice(0, 6).map((h) => `<div class="row" style="padding:6px 0"><div class="row-sub">${rel(h.at)} · ${h.brew ? `Homebrew ${esc(h.brew.token)} · ${!h.removed ? 'Not verified' : h.partial ? 'Removed with errors' : 'Removed'}` : `${h.items} item${h.items === 1 ? '' : 's'} · ${fmt(h.freed)}`}</div></div>`).join('') || '<div class="row-sub">None yet.</div>'}
       </div>
     </div>
     <div class="actions"><button class="btn" id="setClose">Close</button><button class="btn primary" id="setSave">Save</button></div>
@@ -1130,6 +1217,7 @@ function toast(text, bad = false) {
 function confirmDialog({ title, body, confirm = 'Remove', danger = true }) {
   return new Promise((resolve) => {
     const wrap = $('#modal');
+    $('.app').inert = true;
     wrap.hidden = false;
     wrap.innerHTML = `<div class="modal">
       <h3>${esc(title)}</h3>
@@ -1139,6 +1227,7 @@ function confirmDialog({ title, body, confirm = 'Remove', danger = true }) {
         <button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${esc(confirm)}</button>
       </div></div>`;
     const done = (value) => {
+      $('.app').inert = false;
       wrap.hidden = true;
       wrap.innerHTML = '';
       document.removeEventListener('keydown', onKey);
@@ -1149,7 +1238,7 @@ function confirmDialog({ title, body, confirm = 'Remove', danger = true }) {
     wrap.querySelector('[data-no]').onclick = () => done(false);
     wrap.querySelector('[data-yes]').onclick = () => done(true);
     wrap.onclick = (e) => { if (e.target === wrap) done(false); };
-    wrap.querySelector('[data-yes]').focus();
+    wrap.querySelector(danger ? '[data-no]' : '[data-yes]').focus();
   });
 }
 
@@ -1285,6 +1374,7 @@ function chrome() {
     version.onclick = () => checkUpdates(true);
   }
   document.addEventListener('keydown', (e) => {
+    if ($('.app').inert) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openPalette();

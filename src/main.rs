@@ -1,4 +1,5 @@
 mod api;
+mod brew;
 mod cli;
 mod helper;
 mod metrics;

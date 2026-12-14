@@ -32,7 +32,20 @@ is confirmed, a fix and a release usually follow within two weeks.
 - **The helper is a shell script with a pattern allowlist.** It is intentionally
   readable, and it is the part most worth attacking. Reports about it are
   welcome, especially where the patterns are wider than they look.
-- **Uninstalling an app also removes its login items and privileged helper.**
+- **Homebrew packages** use the owning installation's `brew` as the current
+  user. Browsing reads local receipts. Preview and uninstall can cause Homebrew
+  to fetch metadata. Tidy disables Homebrew analytics, automatic updates and
+  automatic dependency removal. The dry run checks package scope. Homebrew's
+  uninstall scripts control their own file operations. Tidy only removes selected
+  user leftovers after verifying removal and does not use its admin helper here.
+  Tidy treats literal paths in `zap` and `uninstall` as hints. It checks the app
+  name and bundle ID for named support folders, reads extension IDs from the
+  bundle and checks macOS creator metadata for team-prefixed widget groups.
+  It skips overlapping claims from other casks and checks file metadata inside
+  selected folders again before cleanup. Tidy never expands wildcards or runs
+  the cask's `zap` steps. A group can still
+  be shared with an app that Homebrew does not manage.
+- **Uninstalling an ordinary app can remove its login items and privileged helper.**
   The helper therefore deletes direct children of `/Library/LaunchDaemons`,
   `/Library/LaunchAgents` and `/Library/PrivilegedHelperTools`, and boots the job
   out of `launchd` first. Those patterns exist because an uninstall that leaves a

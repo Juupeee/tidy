@@ -24,7 +24,7 @@ doesn't need Electron or an account.
 
 ## Why another cleaner
 
-- **It is small.** The 0.1.1 binary is 1.7 MB and the app bundle is 2.3 MB.
+- **It is small.** The 0.1.2 release binary is under 2 MB on Apple silicon.
 - **It tells you what it will delete.** Every list is a set of real paths with
   real sizes, measured as allocated blocks so they match Finder and `du`. Nothing
   runs until you confirm.
@@ -47,7 +47,7 @@ doesn't need Electron or an account.
 | **Speed** | Live load, plus upkeep jobs: DNS flush, RAM cleanup, snapshot thinning, Spotlight and Mail reindex, disk verification |
 | **Big Files** | Large old files, duplicate sets (one copy always kept), installers, downloads |
 | **Storage** | A treemap of any folder, so you can see where the space went and step into it |
-| **Apps** | Installed apps with version, size and last use, the files each leaves behind, and uninstall for both |
+| **Apps** | Installed apps, Homebrew casks and formulae, with sizes, versions and uninstall previews |
 | **Tools** | A shredder that takes files from the native picker, and the same upkeep shortcuts in one place |
 | **Menu bar** | Optional live CPU, memory, disk and network after the window closes; off by default |
 
@@ -65,11 +65,35 @@ tidy scan large --min-mb 500   # big files, with --days for the age cutoff
 tidy clean ~/Downloads/old.dmg # dry run: prints the size
 tidy clean ~/Downloads/old.dmg --yes
 tidy uninstall Slack           # dry run, then add --yes
+tidy uninstall --cask stats    # preview a Homebrew app
+tidy uninstall --formula jq    # check installed dependents first
 tidy update                    # release notes since this build
 ```
 
-Everything dry-runs until you add `--yes`, and every path goes through the same
-allowlist as the window.
+Removal commands preview changes until you add `--yes`.
+
+### Homebrew
+
+**Apps** reads local receipts under `/opt/homebrew` and `/usr/local`.
+Choose a cask or formula and click **Preview uninstall** to run Homebrew's
+checks. Homebrew may download package metadata. If another installed package
+needs a formula, Tidy lists the dependents and blocks removal.
+
+Homebrew removes the package and can run its own uninstall steps. A cask can
+include several apps. They may be deleted permanently, even when Tidy uses
+the Trash. Tidy leaves related files alone unless you select them. In the CLI,
+`--leftovers` includes all listed user files for a cask. Review the list before
+adding `--yes`: Application Support and widget folders can contain saved data.
+Add `--permanent` to delete those files instead of moving them to the Trash.
+
+Tidy checks the cask receipt against the app and its embedded extensions. For
+team-prefixed widget groups, macOS must also identify the app as the creator.
+Tidy skips paths claimed by another cask and never runs `brew uninstall --zap`.
+
+If the same token appears in two installations, choose the prefix in Apps.
+Use Terminal for custom prefixes, ambiguous receipts or interactive prompts.
+Tidy can miss a custom installation that isn't on `PATH`, in `HOMEBREW_PREFIX`
+or linked from the application bundle.
 
 ### Updates and the menu bar
 
@@ -111,7 +135,7 @@ with one command, which the row tells you.
 
 ## Install
 
-**DMG.** Download `Tidy-0.1.1.dmg` from [Releases](https://github.com/Juupeee/tidy/releases/latest), open it and drag Tidy to
+**DMG.** Download `Tidy-0.1.2.dmg` from [Releases](https://github.com/Juupeee/tidy/releases/latest), open it and drag Tidy to
 Applications. The build is signed ad hoc rather than notarised, so the first
 launch needs right-click → **Open** (or System Settings → Privacy & Security →
 Open Anyway). After that it opens normally.

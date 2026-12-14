@@ -55,6 +55,19 @@ impl Drop for Sandbox {
     }
 }
 
+#[test]
+fn brew_rejects_ambiguous_or_invalid_cli_selection() {
+    let sandbox = Sandbox::new("brew");
+    for args in [
+        vec!["uninstall", "--formula", "--cask", "example"],
+        vec!["uninstall", "--cask", "one", "two"],
+        vec!["uninstall", "--formula", "--force"],
+    ] {
+        let (ok, text) = sandbox.output(&args);
+        assert!(!ok && text.contains("Usage:"), "{text}");
+    }
+}
+
 fn path_arg(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
@@ -256,24 +269,42 @@ fn leftovers_belong_to_the_bundle_that_owns_them() {
 }
 
 #[test]
-fn uninstall_removes_the_app_files_it_was_given() {
+fn old_uninstall_cannot_delete_a_managed_bundle() {
+    let s = Sandbox::new("managed");
+    let app = s.dir("Applications/Sample.app");
+    let stage = s.dir("Caskroom/sample/1");
+    std::os::unix::fs::symlink(&app, stage.join("Sample.app")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_tidy"))
+        .arg("uninstall")
+        .arg(serde_json::json!({"app_path":app,"permanent":true}).to_string())
+        .env("HOME", &s.root)
+        .env("HOMEBREW_PREFIX", &s.root)
+        .output()
+        .unwrap();
+    assert!(app.exists());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Homebrew"));
+}
+
+#[test]
+fn incomplete_receipts_protect_unidentified_apps_and_their_files() {
     let boxed = Sandbox::new("uninstall");
+    boxed.dir("Caskroom/unknown/1");
     let leftover = boxed.dir("Library/Caches/com.example.notes");
     boxed.file("Library/Caches/com.example.notes/cache.db", 8192);
     let keep = boxed.dir("Library/Caches/com.example.other");
     let app = boxed.dir("Applications/NoSuchTidyTest.app");
 
-    let out = boxed.json(&[
-        "uninstall",
-        &format!(
-            r#"{{"app_path":"{}","leftovers":["{}"],"permanent":true}}"#,
-            path_arg(&app),
-            path_arg(&leftover)
-        ),
-    ]);
-
-    assert_eq!(out["errors"].as_array().unwrap().len(), 0, "{out}");
-    assert!(out["freed"].as_u64().unwrap() >= 8192, "{out}");
-    assert!(!leftover.exists(), "leftover should be gone");
-    assert!(keep.exists(), "unrelated folder must survive");
+    let out = Command::new(env!("CARGO_BIN_EXE_tidy"))
+        .arg("uninstall")
+        .arg(
+            serde_json::json!({"app_path":app,"leftovers":[leftover],"permanent":true}).to_string(),
+        )
+        .env("HOME", &boxed.root)
+        .env("HOMEBREW_PREFIX", &boxed.root)
+        .output()
+        .unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(result["errors"][0].as_str().unwrap().contains("Homebrew"));
+    assert_eq!(result["freed"], 0);
+    assert!(app.exists() && leftover.join("cache.db").exists() && keep.exists());
 }
