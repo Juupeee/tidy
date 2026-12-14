@@ -601,9 +601,23 @@ pub fn quit_app(app_path: &Path, allow_terminate: bool) -> Result<(), String> {
 }
 
 pub fn uninstall(app_path: &str, leftovers: &[String], permanent: bool) -> Value {
+    uninstall_with(
+        &crate::brew::Inventory::discover(),
+        app_path,
+        leftovers,
+        permanent,
+    )
+}
+
+pub(crate) fn uninstall_with(
+    inventory: &crate::brew::Inventory,
+    app_path: &str,
+    leftovers: &[String],
+    permanent: bool,
+) -> Value {
     let app = PathBuf::from(app_path);
     let check = || -> Result<(), String> {
-        if crate::brew::Inventory::discover().owner(&app)?.is_some() {
+        if inventory.owner(&app)?.is_some() {
             return Err("Managed by Homebrew. Preview this cask first.".into());
         }
         if leftovers.iter().map(Path::new).any(|p| {

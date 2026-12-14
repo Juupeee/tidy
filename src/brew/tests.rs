@@ -157,22 +157,18 @@ fn only_selected_package_can_be_removed() {
     assert!(!keg.exists());
 }
 
-#[test]
-fn cask_cleanup_rechecks_selected_files() {
+fn isolated_home(test: &str) -> Option<PathBuf> {
     // Keep HOME private without racing other tests in this process.
     if env::var_os("TIDY_BREW_FIXTURE").is_none() {
         let home = Fixture::new();
         let status = std::process::Command::new(env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "brew::tests::cask_cleanup_rechecks_selected_files",
-            ])
+            .args(["--exact", test])
             .env("HOME", &home.0)
             .env("TIDY_BREW_FIXTURE", &home.0)
             .status()
             .unwrap();
         assert!(status.success());
-        return;
+        return None;
     }
     let home = crate::util::home();
     assert!(
@@ -183,6 +179,38 @@ fn cask_cleanup_rechecks_selected_files() {
                 .to_string_lossy()
                 .starts_with("tidy-brew-")
     );
+    Some(home)
+}
+
+#[test]
+fn unmanaged_app_cleanup_preserves_unselected_files() {
+    let Some(home) = isolated_home("brew::tests::unmanaged_app_cleanup_preserves_unselected_files")
+    else {
+        return;
+    };
+    let app = home.join("Applications/NoSuchTidyTest.app");
+    let leftover = home.join("Library/Caches/com.example.notes");
+    let keep = home.join("Library/Caches/com.example.other");
+    for dir in [&app, &leftover, &keep] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(leftover.join("cache.db"), [b'x'; 8192]).unwrap();
+    let out = crate::scan::uninstall_with(
+        &Inventory::default(),
+        app.to_str().unwrap(),
+        &[leftover.to_string_lossy().into_owned()],
+        true,
+    );
+    assert_eq!(out["errors"], json!([]), "{out}");
+    assert!(out["freed"].as_u64().unwrap() >= 8192, "{out}");
+    assert!(!app.exists() && !leftover.exists() && keep.exists());
+}
+
+#[test]
+fn cask_cleanup_rechecks_selected_files() {
+    let Some(home) = isolated_home("brew::tests::cask_cleanup_rechecks_selected_files") else {
+        return;
+    };
     let f = Fixture::new();
     let receipt = f.cask("sample", &["Sample.app"]);
     let contents = f.0.join("Sample.app/Contents");
