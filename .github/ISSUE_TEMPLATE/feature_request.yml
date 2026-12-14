@@ -47,7 +47,7 @@ body:
     attributes:
       label: Fits the project
       options:
-        - label: Monitoring stays optional and this request adds no automatic network calls
+        - label: If my idea needs network access, I explained what it sends and when
           required: true
         - label: I have read CONTRIBUTING.md
           required: true
