@@ -5,9 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        If this is about a file Tidy deleted that it should have left alone, stop
-        here and read [SECURITY.md](../blob/main/SECURITY.md) — report it privately
-        instead, not in a public issue.
+        If Tidy deleted a file it should have left alone, please
+        [report it privately](https://github.com/Juupeee/tidy/security/advisories/new).
 
   - type: textarea
     id: what-happened
@@ -34,8 +33,11 @@ body:
     id: version
     attributes:
       label: Tidy version
-      description: Shown under the sidebar logo, or from `./target/release/tidy stats`.
-      placeholder: "0.1.0"
+      description: |
+        Open Settings or check the version in Terminal:
+        - DMG: `/Applications/Tidy.app/Contents/MacOS/tidy version`
+        - Source build: `./target/release/tidy version` from the repository root
+      placeholder: "0.1.2"
     validations:
       required: true
 
@@ -69,5 +71,11 @@ body:
     id: logs
     attributes:
       label: Anything in the log
-      description: Run the app from a terminal to see errors, or paste the console output.
+      description: |
+        Quit Tidy, then start the same build in Terminal:
+        - DMG: `/Applications/Tidy.app/Contents/MacOS/tidy`
+        - Source build: `./target/release/tidy` from the repository root
+
+        Paste only the relevant errors, such as `tray:` messages. Remove personal paths,
+        app names and network details before posting.
       render: shell

@@ -5,9 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before you write: Tidy deliberately has no background daemon, no telemetry
-        and no new runtime dependencies. Requests that need one of those will be
-        declined, kindly.
+        Tidy keeps monitoring and update checks optional. If your idea needs
+        either, explain when it should run and how to turn it off.
 
   - type: textarea
     id: problem
@@ -33,25 +32,22 @@ body:
     id: regenerable
     attributes:
       label: "For a new cleaner category: how is the folder rebuilt?"
-      description: Tidy only deletes things that come back without data loss. Name the command or the app action.
+      description: Skip this for other requests. For cleanup rules, explain how to restore the files without losing work.
       placeholder: |
-        Xcode rebuilds DerivedData on the next build. Command line equivalent:
-        rm -rf ~/Library/Developer/Xcode/DerivedData/*
-    validations:
-      required: true
+        Xcode recreates DerivedData the next time you build the project.
 
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives you considered
-      description: Including "I could write it myself" — that is always welcome.
+      description: What have you tried so far?
 
   - type: checkboxes
     id: fits
     attributes:
       label: Fits the project
       options:
-        - label: This needs no background process and no network access
+        - label: If my idea needs network access, I explained what it sends and when
           required: true
         - label: I have read CONTRIBUTING.md
           required: true
