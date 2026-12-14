@@ -131,7 +131,142 @@ fn identity(path: &Path) -> Option<Value> {
     Some(json!([md.dev(), md.ino(), md.ctime(), md.ctime_nsec()]))
 }
 
+fn extension_ids(app: &Path, id: &str) -> Vec<String> {
+    let plugins = app.join("Contents/PlugIns");
+    if plugins.canonicalize().as_ref().ok() != Some(&plugins) {
+        return Vec::new();
+    }
+    entries(&plugins)
+        .into_iter()
+        .filter_map(|plugin| {
+            let path = plugin.join("Contents/Info.plist");
+            if plugin.extension()? != "appex"
+                || path.canonicalize().ok()? != path
+                || !path.is_file()
+            {
+                return None;
+            }
+            let info = util::plist(&path)?;
+            let child = info["CFBundleIdentifier"].as_str()?;
+            let suffix = child.strip_prefix(id)?.strip_prefix('.')?;
+            valid_token(suffix).then(|| child.to_owned())
+        })
+        .collect()
+}
+
+// Only accept a team-prefixed group for an embedded extension when macOS
+// identifies this app as its creator. A name in a cask alone is not ownership.
+fn group_metadata(group: &str) -> PathBuf {
+    util::home()
+        .join("Library/Group Containers")
+        .join(group)
+        .join(".com.apple.containermanagerd.metadata.plist")
+}
+
+fn group_proof(group: &str, id: &str, extensions: &[String]) -> Option<Value> {
+    let (team, child) = group.split_once('.')?;
+    if team.len() != 10
+        || !team
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        || !extensions.iter().any(|ext| ext.eq_ignore_ascii_case(child))
+    {
+        return None;
+    }
+    let path = group_metadata(group);
+    let stamp = identity(&path)?;
+    if !path.is_file() {
+        return None;
+    }
+    let meta = util::plist(&path)?;
+    (meta["MCMMetadataIdentifier"] == group && meta["MCMMetadataCreator"] == id).then_some(stamp)
+}
+
 impl Inventory {
+    fn app_data(&self, pkg: &Package, app: &Path, id: &str, leftovers: &mut Vec<Value>) {
+        let library = util::home().join("Library");
+        let extensions = extension_ids(app, id);
+        let matches = |name: &str| name == id || extensions.iter().any(|ext| ext == name);
+        let mut candidates = std::collections::BTreeMap::new();
+        // Generate literal paths before measuring anything. Never expand a zap pattern.
+        for root in [
+            "Application Support",
+            "Caches",
+            "Logs",
+            "Preferences",
+            "Containers",
+            "Group Containers",
+            "Saved Application State",
+            "WebKit",
+            "HTTPStorages",
+            "Cookies",
+            "LaunchAgents",
+            "Application Scripts",
+        ] {
+            candidates.insert(format!("{root}/{id}"), None);
+        }
+        for (root, suffix) in [
+            ("Preferences", "plist"),
+            ("LaunchAgents", "plist"),
+            ("Saved Application State", "savedState"),
+            ("Cookies", "binarycookies"),
+            ("HTTPStorages", "binarycookies"),
+        ] {
+            candidates.insert(format!("{root}/{id}.{suffix}"), None);
+        }
+        for hint in &pkg.user_hints {
+            let Some((root, name)) = hint.split_once('/') else {
+                continue;
+            };
+            if !valid_token(name) {
+                continue;
+            }
+            let proof = match root {
+                "Application Support"
+                    if app.file_stem().is_some_and(|stem| stem == name)
+                        && id
+                            .rsplit('.')
+                            .next()
+                            .is_some_and(|part| part.eq_ignore_ascii_case(name)) =>
+                {
+                    None
+                }
+                "Containers" | "Application Scripts" if matches(name) => None,
+                "Application Scripts" | "Group Containers" => {
+                    let Some(proof) = group_proof(name, id, &extensions) else {
+                        continue;
+                    };
+                    Some(proof)
+                }
+                _ => continue,
+            };
+            if library
+                .join(hint)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir())
+            {
+                candidates.insert(hint.clone(), proof);
+            }
+        }
+        for (relative, proof) in candidates {
+            if self.packages.iter().any(|other| {
+                other.key != pkg.key
+                    && other
+                        .user_hints
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case(&relative))
+            }) {
+                continue;
+            }
+            let path = library.join(relative);
+            if let Some(stamp) = identity(&path) {
+                leftovers.push(
+                    json!({"path":path,"stamp":stamp,"size":dir_size(&path),"group_stamp":proof}),
+                );
+            }
+        }
+    }
+
     fn checked(&self, key: &Key) -> Result<&Package, String> {
         let pkg = self
             .packages
@@ -172,24 +307,7 @@ impl Inventory {
                 .ok_or("Cannot verify the app's bundle identifier.")?;
             let md = app.metadata().map_err(|_| CHANGED)?;
             bundles.push(json!([id, info["CFBundleVersion"], md.dev(), md.ino()]));
-            // No fuzzy name matches or privileged cleanup for managed apps.
-            for item in scan::app_leftovers(id, "") {
-                let path = Path::new(&item.path);
-                if !path.starts_with(util::home().join("Library"))
-                    || ![
-                        id.to_owned(),
-                        format!("{id}.plist"),
-                        format!("{id}.savedState"),
-                        format!("{id}.binarycookies"),
-                    ]
-                    .contains(&item.name)
-                {
-                    continue;
-                }
-                if let Some(stamp) = identity(path) {
-                    leftovers.push(json!({"path":path,"stamp":stamp,"size":item.size}));
-                }
-            }
+            self.app_data(pkg, app, id, &mut leftovers);
         }
         leftovers.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
         leftovers.dedup();
@@ -258,9 +376,18 @@ pub(super) fn remove_with(
         errors.push("Could not verify removal. Check the package and its apps in Terminal.".into());
     }
     if errors.is_empty() {
+        // Check group scripts while their companion container still exists.
+        targets.sort_by_key(|item| item["path"].as_str());
         for item in targets {
             let path = PathBuf::from(item["path"].as_str().unwrap());
-            if identity(&path).as_ref() != Some(&item["stamp"]) {
+            let group_changed = !item["group_stamp"].is_null()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|group| identity(&group_metadata(group)))
+                    .as_ref()
+                    != Some(&item["group_stamp"]);
+            if group_changed || identity(&path).as_ref() != Some(&item["stamp"]) {
                 errors.push(format!("Skipped changed item: {}", path.display()));
                 continue;
             }

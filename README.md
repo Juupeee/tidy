@@ -82,8 +82,13 @@ needs a formula, Tidy lists the dependents and blocks removal.
 Homebrew removes the package and can run its own uninstall steps. A cask can
 include several apps. They may be deleted permanently, even when Tidy uses
 the Trash. Tidy leaves related files alone unless you select them. In the CLI,
-`--leftovers` includes all listed user files for a cask. Add `--permanent` to
-delete those files instead of moving them to the Trash.
+`--leftovers` includes all listed user files for a cask. Review the list before
+adding `--yes`: Application Support and widget folders can contain saved data.
+Add `--permanent` to delete those files instead of moving them to the Trash.
+
+Tidy checks the cask receipt against the app and its embedded extensions. For
+team-prefixed widget groups, macOS must also identify the app as the creator.
+Tidy skips paths claimed by another cask and never runs `brew uninstall --zap`.
 
 If the same token appears in two installations, choose the prefix in Apps.
 Use Terminal for custom prefixes, ambiguous receipts or interactive prompts.

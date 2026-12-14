@@ -170,10 +170,10 @@ const isDup = (g) => g.id.startsWith('dup_');
 
 /// Long paths get the home folder folded to ~, then the head is clipped so the
 /// end (which is the part that tells you where the file lives) stays readable.
-function shortPath(p) {
+function shortPath(p, clip = true) {
   const h = S.boot?.home || '';
   let s = h && p.startsWith(h) ? '~' + p.slice(h.length) : p;
-  if (s.length > 62) s = '…' + s.slice(s.length - 61);
+  if (clip && s.length > 62) s = '…' + s.slice(s.length - 61);
   return s;
 }
 
@@ -485,8 +485,8 @@ function brewPanel(app) {
       S.checkingBrew ? '<div class="row"><div class="row-sub">Checking Homebrew…</div></div><div class="progress-line"><i></i></div>' :
       !S.brewPlan ? '<div class="row"><div class="row-sub">Preview runs Homebrew to check what would be removed. Homebrew may download package metadata.</div></div>' :
       `<div class="row"><div class="row-main"><div class="row-title">${icon('check')} ${key.kind === 'formula' ? 'No installed dependents' : 'One package to remove'}</div>
-        <div class="row-sub">${files.length ? 'Select any related files to remove after uninstall.' : 'Tidy will keep your settings and data.'}</div></div></div>
-      ${files.map(i => `<label class="row"><input class="brew-file" type="checkbox" value="${esc(i.path)}"><span class="row-main row-sub" title="${esc(i.path)}">${esc(shortPath(i.path))}</span><span class="row-size">${fmt(i.size)}</span></label>`).join('')}`}
+        <div class="row-sub">${files.length ? 'Choose what to remove after uninstall. Folders can contain saved data.' : 'Tidy will keep your settings and data.'}</div></div></div>
+      ${files.map(i => `<label class="row"><input class="brew-file" type="checkbox" value="${esc(i.path)}"><span class="row-main row-sub" title="${esc(i.path)}">${esc(shortPath(i.path, false))}</span><span class="row-size">${fmt(i.size)}</span></label>`).join('')}`}
     </div>
     <div class="brew-footer">${!S.brewPlan && !S.appError ? `<button class="btn" data-act="brew-preview" ${S.checkingBrew ? 'disabled' : ''}>Preview uninstall</button>` :
       `<button class="btn danger" data-act="brew-remove" ${!S.brewPlan || S.removing ? 'disabled' : ''}>${S.removing ? 'Uninstalling…' : 'Uninstall via Homebrew'}</button>`}</div>
@@ -870,7 +870,7 @@ async function uninstallBrew() {
     `${key.prefix} · ${key.kind} · ${version}`,
     apps.length ? `Tidy will ask these apps to quit: ${apps.map(p => p.split('/').pop()).join(', ')}.` : '',
     'Homebrew checked that only this package will be removed. Its uninstall steps may permanently delete files.',
-    selected.length ? `Tidy will then ${permanent ? 'permanently delete' : 'move to Trash'} ${selected.length} selected item(s).` : 'Tidy will keep related files.',
+    selected.length ? `Tidy will then ${permanent ? 'permanently delete' : 'move'} ${selected.length} selected item${selected.length === 1 ? '' : 's'}${permanent ? '' : ' to the Trash'}.` : 'Tidy will keep related files.',
   ].filter(Boolean).join('\n\n');
   if (!await confirmDialog({ title: `Uninstall ${key.token} via Homebrew?`, body, confirm: 'Uninstall' })) return;
   if (S.removing || S.brewPlan !== plan) return;

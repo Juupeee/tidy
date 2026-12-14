@@ -28,6 +28,8 @@ pub struct Package {
     pub apps: Vec<PathBuf>,
     blocked: Option<String>,
     receipt_hash: String,
+    #[serde(skip)]
+    user_hints: Vec<String>,
 }
 
 impl Package {
@@ -83,6 +85,16 @@ fn path_prefixes(dir: &Path, prefixes: &mut Vec<PathBuf>) {
     }
 }
 
+fn strings(value: &Value) -> impl Iterator<Item = &str> {
+    value.as_str().into_iter().chain(
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str),
+    )
+}
+
 fn installer_targets(artifacts: &[Value], apps: &mut Vec<PathBuf>) -> bool {
     let mut installer = false;
     for a in artifacts {
@@ -90,14 +102,7 @@ fn installer_targets(artifacts: &[Value], apps: &mut Vec<PathBuf>) -> bool {
         for step in a["uninstall"].as_array().into_iter().flatten() {
             installer |= step.get("pkgutil").is_some();
             for key in ["delete", "trash"] {
-                let value = &step[key];
-                for name in value.as_str().into_iter().chain(
-                    value
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str),
-                ) {
+                for name in strings(&step[key]) {
                     let path = Path::new(name);
                     if path.is_absolute()
                         && path.extension().is_some_and(|s| s == "app")
@@ -177,6 +182,7 @@ impl Inventory {
                 ok &= data["source"].is_object()
                     && receipt.canonicalize().ok().as_ref() == Some(&receipt);
                 let mut apps = Vec::new();
+                let mut user_hints = Vec::new();
                 let version = match kind {
                     Kind::Formula => versions
                         .last()
@@ -191,6 +197,16 @@ impl Inventory {
                             .find_map(|k| config[k]["appdir"].as_str())
                             .unwrap_or("/Applications");
                         let artifacts = data["uninstall_artifacts"].as_array();
+                        for artifact in artifacts.into_iter().flatten() {
+                            for step in artifact["zap"].as_array().into_iter().flatten() {
+                                let paths = strings(&step["trash"]).chain(strings(&step["delete"]));
+                                user_hints.extend(
+                                    paths
+                                        .filter_map(|s| s.strip_prefix("~/Library/"))
+                                        .map(str::to_owned),
+                                );
+                            }
+                        }
                         if artifacts.is_none() {
                             self.uncertain = true;
                             ok = false;
@@ -285,6 +301,7 @@ impl Inventory {
                     version,
                     apps,
                     blocked,
+                    user_hints,
                     receipt_hash: blake3::hash(data.to_string().as_bytes())
                         .to_hex()
                         .to_string(),

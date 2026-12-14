@@ -38,6 +38,11 @@ is confirmed, a fix and a release usually follow within two weeks.
   automatic dependency removal. The dry run checks package scope. Homebrew's
   uninstall scripts control their own file operations. Tidy only removes selected
   user leftovers after verifying removal and does not use its admin helper here.
+  Tidy treats literal paths in the cask's `zap` list as hints. It checks the app
+  name and bundle ID for named support folders, reads extension IDs from the
+  bundle and checks macOS creator metadata for team-prefixed widget groups.
+  It never expands wildcards or runs the cask's `zap` steps. A group can still
+  be shared with an app that Homebrew does not manage.
 - **Uninstalling an ordinary app can remove its login items and privileged helper.**
   The helper therefore deletes direct children of `/Library/LaunchDaemons`,
   `/Library/LaunchAgents` and `/Library/PrivilegedHelperTools`, and boots the job

@@ -155,14 +155,57 @@ fn cask_cleanup_rechecks_selected_files() {
                 .starts_with("tidy-brew-")
     );
     let f = Fixture::new();
-    f.cask("sample", &["Sample.app"]);
+    let receipt = f.cask("sample", &["Sample.app"]);
     let contents = f.0.join("Sample.app/Contents");
     fs::create_dir(&contents).unwrap();
-    fs::write(contents.join("Info.plist"),r#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.tidy.Sandbox</string></dict></plist>"#).unwrap();
+    fs::write(contents.join("Info.plist"),r#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.tidy.Sample</string></dict></plist>"#).unwrap();
+    let plugin = contents.join("PlugIns/WidgetsExtension.appex/Contents");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(plugin.join("Info.plist"),r#"<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.tidy.Sample.Widgets</string></dict></plist>"#).unwrap();
+    let dirs = [
+        "Application Support/Sample",
+        "Application Scripts/test.tidy.Sample.Widgets",
+        "Containers/test.tidy.Sample.Widgets",
+        "Application Scripts/ABCDEFG123.test.tidy.Sample.widgets",
+        "Group Containers/ABCDEFG123.test.tidy.Sample.widgets",
+    ];
+    let unrelated = [
+        "Group Containers/test.tidy.Sample.Widgets",
+        "Application Support/SampleBackup",
+        "Application Support/Other",
+        "Containers/test.tidy.Sample.Fake",
+        "Group Containers/OTHER12345.test.tidy.Sample.widgets",
+        "Application Scripts/test.tidy.Sample.WidgetsBackup",
+    ];
+    let library = home.join("Library");
+    let mut hints = Vec::new();
+    for name in dirs.iter().chain(&unrelated) {
+        fs::create_dir_all(library.join(name)).unwrap();
+        hints.push(format!("~/Library/{name}"));
+    }
+    hints.extend(
+        [
+            "~/Library/Application Support/*",
+            "~/Library/Containers/../Application Support/Other",
+            "/Library/LaunchAgents/test.tidy.Sample.plist",
+        ]
+        .map(String::from),
+    );
+    let mut data = read_json(&receipt).unwrap();
+    data["uninstall_artifacts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"zap":[{"trash":hints}]}));
+    fs::write(&receipt, data.to_string()).unwrap();
+    let group_meta = library
+        .join(dirs[4])
+        .join(".com.apple.containermanagerd.metadata.plist");
+    let meta = r#"<plist version="1.0"><dict><key>MCMMetadataCreator</key><string>test.tidy.Sample</string><key>MCMMetadataIdentifier</key><string>ABCDEFG123.test.tidy.Sample.widgets</string></dict></plist>"#;
+    fs::write(&group_meta, meta).unwrap();
     let files = [
-        "Caches/test.tidy.Sandbox",
-        "Preferences/test.tidy.Sandbox.plist",
-        "Logs/test.tidy.Sandbox",
+        "Caches/test.tidy.Sample",
+        "Preferences/test.tidy.Sample.plist",
+        "Logs/test.tidy.Sample",
     ]
     .map(|name| home.join("Library").join(name));
     for file in &files {
@@ -173,22 +216,90 @@ fn cask_cleanup_rechecks_selected_files() {
         r#"if [ "$2" = --dry-run ]; then echo 'Would uninstall Cask sample'; else
         mv Sample.app removed-app
         mv Caskroom/sample removed-receipt
-        echo changed >> "$HOME/Library/Preferences/test.tidy.Sandbox.plist"
+        echo changed >> "$HOME/Library/Preferences/test.tidy.Sample.plist"
+        echo changed >> "$HOME/Library/Group Containers/ABCDEFG123.test.tidy.Sample.widgets/.com.apple.containermanagerd.metadata.plist"
     fi"#,
     );
     let inv = f.inventory();
     let plan = inv.preview(&inv.packages[0].key).unwrap();
+    let paths = plan["leftovers"].as_array().unwrap();
+    assert_eq!(paths.len(), 8);
+    for dir in dirs {
+        assert!(
+            paths.iter().any(|p| p["path"] == json!(library.join(dir))),
+            "{dir}"
+        );
+    }
+    let scripts = library.join("Application Scripts");
+    let moved = home.join("outside");
+    fs::rename(&scripts, &moved).unwrap();
+    symlink(&moved, &scripts).unwrap();
+    let linked = inv.preview(&inv.packages[0].key).unwrap();
+    assert_eq!(linked["leftovers"].as_array().unwrap().len(), 6);
+    fs::remove_file(&scripts).unwrap();
+    fs::rename(&moved, &scripts).unwrap();
+    let saved = f.0.join("plugin");
+    fs::rename(&plugin, &saved).unwrap();
+    symlink(&saved, &plugin).unwrap();
+    let linked = inv.preview(&inv.packages[0].key).unwrap();
+    assert_eq!(linked["leftovers"].as_array().unwrap().len(), 4);
+    fs::remove_file(&plugin).unwrap();
+    fs::rename(&saved, &plugin).unwrap();
+    let group_script = library.join(dirs[3]).to_string_lossy().into_owned();
+    fs::write(
+        &group_meta,
+        meta.replace("test.tidy.Sample</", "test.tidy.Other</"),
+    )
+    .unwrap();
+    assert!(remove_with(&plan, &[group_script], true, || f.inventory()).is_err());
+    fs::write(&group_meta, meta).unwrap();
+    let other = f.cask("other", &[]);
+    fs::write(&other, json!({"source":{"version":"1"},"uninstall_artifacts":[{"zap":[{"trash":"~/Library/Application Support/Sample"}]}]}).to_string()).unwrap();
+    let support = library.join(dirs[0]);
+    let collision = f.inventory().preview(&inv.packages[0].key).unwrap();
+    assert!(!collision["leftovers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["path"] == json!(support)));
+    fs::write(&other, json!({"source":{"version":"1"},"uninstall_artifacts":[{"zap":[{"delete":"~/Library/Application Support/Sample"}]}]}).to_string()).unwrap();
+    assert!(remove_with(
+        &plan,
+        &[support.to_string_lossy().into_owned()],
+        true,
+        || f.inventory()
+    )
+    .is_err());
+    fs::write(
+        &other,
+        r#"{"source":{"version":"1"},"uninstall_artifacts":[]}"#,
+    )
+    .unwrap();
+    let group = library.join(dirs[4]);
+    // Restoring the original metadata also changed its stamp. Preview it again.
+    let plan = f.inventory().preview(&inv.packages[0].key).unwrap();
     let selected = files[..2]
         .iter()
+        .chain([&support, &group])
         .map(|p| p.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
     let mut stale = plan.clone();
-    stale["leftovers"][0]["stamp"] = json!([]);
+    stale["leftovers"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|p| p["path"] == selected[0])
+        .unwrap()["stamp"] = json!([]);
     assert!(remove_with(&stale, &selected, true, || f.inventory()).is_err());
     let result = remove_with(&plan, &selected, true, || f.inventory()).unwrap();
     assert_eq!(result["removed"], true);
-    assert_eq!(result["cleaned"], 1);
-    assert_eq!(result["errors"].as_array().unwrap().len(), 1);
+    assert_eq!(result["cleaned"], 2);
+    assert!(!support.exists());
+    assert!(dirs[1..]
+        .iter()
+        .chain(&unrelated)
+        .all(|dir| library.join(dir).is_dir()));
+    assert_eq!(result["errors"].as_array().unwrap().len(), 2);
     assert!(!files[0].exists() && files[1].exists() && files[2].exists());
 }
 

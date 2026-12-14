@@ -50,3 +50,11 @@
 - [ ] Add Apps, Casks and Formulae filters, icons, search, version, size and ownership. Show dependents and blocked reasons. Ignore stale async responses, disable repeated confirmations, default leftovers off, explain Homebrew actions separately from Trash, refresh inventory and History after execution.
 - [ ] Document CLI examples, limitations and Homebrew privileges. Run `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test -- --include-ignored`, `node --check ui/app.js` and `git diff --check`. Resolve failures before committing.
 - [ ] Launch the local macOS build. Inspect screenshots of filters and search, a blocked formula, Stats preview and Cancel. Verify Stats and its receipt remain installed and no cancellation was logged. Commit UI and documentation after verification.
+
+### Task 4: Cask data missed by the live uninstall
+
+**Files:** `src/brew.rs`, `src/brew/uninstall.rs`, `src/brew/tests.rs`, `ui/app.js`, `README.md`, `SECURITY.md`.
+
+- [ ] Reproduce the five missed directories in an isolated home. Check that `cargo test cask_cleanup_rechecks_selected_files` misses them before the fix.
+- [ ] Extend `Inventory::preview` for literal receipt entries backed by the app name and identifier, embedded extensions or matching group metadata. Reject globs, aliases, unrelated IDs and conflicting casks. Never execute zap. Keep the existing confirmation and cleanup checks.
+- [ ] Verify changed evidence blocks selection, unchecked items survive and only confirmed files are removed. Exercise the UI and CLI with disposable data and run the full suite before committing.
