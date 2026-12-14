@@ -31,9 +31,9 @@ Not accepted, unless discussed in an issue first:
   `/etc/sudoers.d/tidy`).
 - New runtime dependencies. Explain what the crate adds and measure the change
   in release binary size.
-- Telemetry, analytics, crash reporting, or any network call other than the
-  update check. That check is one GET to the GitHub releases API, it runs only
-  when the user asks or opts in at launch, and it stays that way.
+- Telemetry, analytics, crash reporting, or new network calls. Tidy checks GitHub
+  for updates only on request or when the user opts in at launch. Homebrew may
+  fetch package metadata when the user previews or confirms an uninstall.
 - Code that only compiles on one platform without a `cfg` gate, or a portable
   file growing a macOS path. The cleanup rules are macOS today; the window and
   the scanners are meant to stay portable so a Windows port does not start by
@@ -111,7 +111,7 @@ CI also builds the release binary and checks its size.
 3. Fill in the PR template: what changed, why, and how you tested it. Paste the
    `cargo test` summary.
 4. CI must pass. A maintainer reviews the change and decides whether to merge.
-   If CodeRabbit leaves suggestions, explain any you disagree with in the PR.
+   If you disagree with a review suggestion, explain why in the PR.
 5. Merges are squashed, so the **PR title becomes the commit message**. Write it
    as `area: what changed`, in the imperative, under 72 characters:
 

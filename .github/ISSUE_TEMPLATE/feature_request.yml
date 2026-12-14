@@ -47,7 +47,7 @@ body:
     attributes:
       label: Fits the project
       options:
-        - label: Monitoring stays optional and only the update check uses the network
+        - label: Monitoring stays optional and this request adds no automatic network calls
           required: true
         - label: I have read CONTRIBUTING.md
           required: true

@@ -16,9 +16,9 @@ diff, runs the app, and decides.
 
 ## Automated review
 
-CodeRabbit skips automatic reviews while Tidy has fewer than 10 stars. Comment
-`@coderabbitai review` on the pull request to request a review. Check **Run
-configuration** in the bot's reply for the commit and the `ASSERTIVE` profile.
+If CodeRabbit skips a review, comment `@coderabbitai review` on the PR.
+Check **Run configuration** in the bot's reply for the commit and the
+`ASSERTIVE` profile.
 
 The [CodeRabbit GitHub App](https://github.com/apps/coderabbitai) needs access
 to each new repository. [`.coderabbit.yaml`](../.coderabbit.yaml) gives the bot

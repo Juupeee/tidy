@@ -35,8 +35,8 @@ was used but because the author cannot answer questions about their own patch.
 
 ## Where AI is used on the project side
 
-- **Review.** [CodeRabbit](https://coderabbit.ai) reviews some pull requests.
-  Its comments are suggestions. A maintainer decides which changes to accept.
+- **Review.** [CodeRabbit](https://coderabbit.ai) and [Greptile](https://www.greptile.com/)
+  review some pull requests. A maintainer decides which suggestions to accept.
 - **Maintenance.** The maintainer works with an AI assistant for triage, first-pass
   review and patch drafts. A person holds the repository, makes the merge
   decision, and is accountable for what ships.

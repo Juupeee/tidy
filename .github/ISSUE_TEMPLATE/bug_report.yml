@@ -34,7 +34,7 @@ body:
     attributes:
       label: Tidy version
       description: Open Settings or run `/Applications/Tidy.app/Contents/MacOS/tidy version` in Terminal.
-      placeholder: "0.1.1"
+      placeholder: "0.1.2"
     validations:
       required: true
 
