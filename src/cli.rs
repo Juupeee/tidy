@@ -3,7 +3,7 @@
 //! `tidy scan junk` prints what the app would show; `tidy clean` keeps its hands
 //! off until you add `--yes`, so a typo never deletes half a home folder.
 
-use crate::{api, helper, scan, util};
+use crate::{api, brew, helper, scan, util};
 use std::path::PathBuf;
 
 pub const HELP: &str = "\
@@ -21,6 +21,9 @@ tidy scans a Mac and deletes only what you point it at.
         --yes           actually do it
 
   tidy uninstall NAME   close an app, then remove it and its leftovers
+  tidy uninstall --cask TOKEN     preview one Homebrew cask
+  tidy uninstall --formula TOKEN  preview one Homebrew formula
+        --leftovers     also remove listed user files for a cask
         --permanent     skip the Trash
         --yes           actually do it
 
@@ -254,7 +257,97 @@ fn clean_cmd(args: &[String]) -> i32 {
     }
 }
 
+fn uninstall_brew(inv: &brew::Inventory, key: &brew::Key, args: &[String]) -> i32 {
+    let run = || -> Result<(), String> {
+        let plan = inv.preview(key)?;
+        println!("Homebrew: {} ({})", key.token, key.prefix.display());
+        println!("{}", plan["dry"].as_str().unwrap_or_default());
+        for app in plan["package"]["apps"].as_array().unwrap() {
+            println!("  {}", app.as_str().unwrap());
+        }
+        println!("Homebrew runs its own uninstall steps. The package may be deleted permanently.");
+        let mut selected = Vec::new();
+        if flag(args, "--leftovers") {
+            for item in plan["leftovers"].as_array().unwrap() {
+                let path = item["path"].as_str().unwrap();
+                println!(
+                    "  {}: {}",
+                    if flag(args, "--permanent") {
+                        "Delete"
+                    } else {
+                        "Trash"
+                    },
+                    short(path)
+                );
+                selected.push(path.to_owned());
+            }
+        } else {
+            println!("Tidy will keep related files.");
+        }
+        if !flag(args, "--yes") {
+            println!("Dry run. Add --yes to uninstall.");
+            return Ok(());
+        }
+        let result = brew::remove(&plan, &selected, flag(args, "--permanent"))?;
+        if result["removed"] == true {
+            println!("Removed {} via Homebrew.", key.token);
+        }
+        let errors = result["errors"].as_array().unwrap();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors
+                .iter()
+                .filter_map(|e| e.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+    };
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
 fn uninstall_cmd(args: &[String]) -> i32 {
+    let cask = flag(args, "--cask");
+    let formula = flag(args, "--formula");
+    let names = positionals(args);
+    if names.len() != 1
+        || (cask && formula)
+        || args.iter().any(|s| {
+            s.starts_with('-')
+                && !matches!(
+                    s.as_str(),
+                    "--yes" | "--cask" | "--formula" | "--leftovers" | "--permanent"
+                )
+        })
+    {
+        eprintln!(
+            "Usage: tidy uninstall [--cask | --formula] NAME [--leftovers] [--permanent] [--yes]"
+        );
+        return 2;
+    }
+    let inv = brew::Inventory::discover();
+    if cask || formula {
+        return match inv.find(
+            if cask {
+                brew::Kind::Cask
+            } else {
+                brew::Kind::Formula
+            },
+            names[0],
+        ) {
+            Ok(pkg) => uninstall_brew(&inv, &pkg.key, args),
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
+    }
     let query = positionals(args).first().map(|s| s.to_lowercase());
     let query = match query {
         Some(q) => q,
@@ -276,6 +369,14 @@ fn uninstall_cmd(args: &[String]) -> i32 {
         }
         1 => {
             let app = &matches[0];
+            match inv.owner(std::path::Path::new(&app.path)) {
+                Ok(Some(pkg)) => return uninstall_brew(&inv, &pkg.key, args),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return 1;
+                }
+                _ => {}
+            }
             let leftovers = scan::app_leftovers(&app.bundle_id, &app.name);
             let freed: u64 = app.size + leftovers.iter().map(|i| i.size).sum::<u64>();
             println!("{}  {}", app.name, human(freed));
