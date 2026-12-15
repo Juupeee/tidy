@@ -24,7 +24,7 @@ doesn't need Electron or an account.
 
 ## Why another cleaner
 
-- **It is small.** The 0.1.2 release binary is under 2 MB on Apple silicon.
+- **It is small.** The 0.1.3 release binary is under 2 MB on Apple silicon.
 - **It tells you what it will delete.** Every list is a set of real paths with
   real sizes, measured as allocated blocks so they match Finder and `du`. Nothing
   runs until you confirm.
@@ -135,7 +135,7 @@ with one command, which the row tells you.
 
 ## Install
 
-**DMG.** Download `Tidy-0.1.2.dmg` from [Releases](https://github.com/Juupeee/tidy/releases/latest), open it and drag Tidy to
+**DMG.** Download `Tidy-0.1.3.dmg` from [Releases](https://github.com/Juupeee/tidy/releases/latest), open it and drag Tidy to
 Applications. The build is signed ad hoc rather than notarised, so the first
 launch needs right-click → **Open** (or System Settings → Privacy & Security →
 Open Anyway). After that it opens normally.
