@@ -37,7 +37,7 @@ body:
         Open Settings or check the version in Terminal:
         - DMG: `/Applications/Tidy.app/Contents/MacOS/tidy version`
         - Source build: `./target/release/tidy version` from the repository root
-      placeholder: "0.1.2"
+      placeholder: "0.1.3"
     validations:
       required: true
 
