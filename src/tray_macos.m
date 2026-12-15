@@ -315,6 +315,9 @@ static const int historyLimit = 120;
     self.popover.animates = !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [NSApp activateIgnoringOtherApps:YES];
     [self.popover showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMinY];
+    // Keep the popover attached to the full-screen space under the menu bar.
+    NSWindow *window = self.popover.contentViewController.view.window;
+    window.collectionBehavior |= NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
 }
 - (void)update:(NSMutableDictionary *)sample {
     if (!self.details) {
